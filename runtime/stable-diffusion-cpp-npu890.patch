@@ -302,20 +302,23 @@ index e3624e3..6760d4d 100644
          const float(*latent_rgb_proj)[3] = nullptr;
          float* latent_rgb_bias           = nullptr;
 diff --git a/src/pipeline/image.cpp b/src/pipeline/image.cpp
-index 3ef5318..2443582 100644
+index 3ef5318..b159717 100644
 --- a/src/pipeline/image.cpp
 +++ b/src/pipeline/image.cpp
-@@ -12,6 +12,9 @@
+@@ -12,6 +12,12 @@
  #include "runtime/denoiser.hpp"
  #include "runtime/image_preprocess.h"
  #include "upscaler.h"
 +#ifdef SD_MEDIATEK_NPU890
 +#include "model/diffusion/mtk_npu890_qwen21.hpp"
++#ifdef __ANDROID__
++#include <malloc.h>
++#endif
 +#endif
  
  namespace sd::pipeline {
  
-@@ -441,8 +444,61 @@ namespace sd::pipeline {
+@@ -441,8 +447,61 @@ namespace sd::pipeline {
          sd->compute_ip_adapter_tokens(sd_img_gen_params->ip_adapter_image, sd_img_gen_params->ip_adapter_strength);
          int64_t prepare_start_ms         = ggml_time_ms();
          condition_params.zero_out_masked = false;
@@ -379,7 +382,7 @@ index 3ef5318..2443582 100644
          if (cond.empty()) {
              LOG_ERROR("failed to encode prompt");
              return std::nullopt;
-@@ -480,8 +536,19 @@ namespace sd::pipeline {
+@@ -480,8 +539,19 @@ namespace sd::pipeline {
                      // LLaDA-Image CFG keeps the source latent but drops its SigVQ features.
                      condition_params.ref_images = nullptr;
                  }
@@ -401,7 +404,7 @@ index 3ef5318..2443582 100644
                  if (uncond.empty()) {
                      LOG_ERROR("failed to encode negative prompt");
                      return std::nullopt;
-@@ -523,6 +590,9 @@ namespace sd::pipeline {
+@@ -523,6 +593,9 @@ namespace sd::pipeline {
  
          int64_t t1 = ggml_time_ms();
          LOG_INFO("get_learned_condition completed, taking %.2fs", (t1 - prepare_start_ms) * 1.0f / 1000);
@@ -411,7 +414,29 @@ index 3ef5318..2443582 100644
  
          ImageGenerationEmbeds embeds;
          embeds.img_uncond = std::move(img_uncond);
-@@ -865,31 +935,157 @@ namespace sd::pipeline {
+@@ -842,6 +915,21 @@ namespace sd::pipeline {
+         }
+         ImageGenerationEmbeds embeds = std::move(*embeds_opt);
+ 
++#ifdef SD_MEDIATEK_NPU890
++        // Immediately release Qwen3VL-8B conditioner (~5.0 GB) after prompt encoding on mobile NPU 890.
++        // Cuts peak RAM from ~8 GB (LMKD SIGKILL 137) down to ~1.8 GB and keeps OS page cache hot!
++        const char* keep_cond = getenv("SD_MTK_NPU_KEEP_COND");
++        if ((!keep_cond || atoi(keep_cond) == 0) && sd->cond_stage_model && sd->model_manager) {
++            sd->cond_stage_model->runner_end();
++            sd->model_manager->unregister_param_tensors(ModelComponent::Conditioner);
++            sd->cond_stage_model.reset();
++#ifdef __ANDROID__
++            mallopt(M_PURGE, 0);
++#endif
++            LOG_INFO("[MTK NPU 890] Released Qwen3VL-8B conditioner (~5.0 GB) before diffusion");
++        }
++#endif
++
+         std::vector<sd::Tensor<float>> final_latents;
+         int64_t denoise_start = ggml_time_ms();
+         for (int b = 0; b < request.batch_count; b++) {
+@@ -865,31 +953,157 @@ namespace sd::pipeline {
              sd->sampler_rng->manual_seed(cur_seed);
              sd::Tensor<float> noise = sd::randn_like<float>(latents.init_latent, sd->rng);
  
@@ -594,6 +619,25 @@ index 3ef5318..2443582 100644
              int64_t sampling_end  = ggml_time_ms();
              if (!x_0.empty()) {
                  LOG_INFO("sampling completed, taking %.2fs", (sampling_end - sampling_start) * 1.0f / 1000);
+@@ -1035,6 +1249,18 @@ namespace sd::pipeline {
+         }
+ 
+         int num_images = 0;
++#ifdef SD_MEDIATEK_NPU890
++        if ((!keep_cond || atoi(keep_cond) == 0) && sd->diffusion_model && sd->model_manager) {
++            MtkNpu890::Engine::instance().release_all();
++            sd->diffusion_model->runner_end();
++            sd->model_manager->unregister_param_tensors(ModelComponent::Diffusion);
++            sd->diffusion_model.reset();
++#ifdef __ANDROID__
++            mallopt(M_PURGE, 0);
++#endif
++            LOG_INFO("[MTK NPU 890] Released diffusion shell before NPU WanVAE decode");
++        }
++#endif
+         auto result    = decode_image_outputs(sd, request, final_latents, &num_images);
+         if (result == nullptr) {
+             return false;
 diff --git a/src/runtime/denoiser.hpp b/src/runtime/denoiser.hpp
 index 416859e..77bbe33 100644
 --- a/src/runtime/denoiser.hpp

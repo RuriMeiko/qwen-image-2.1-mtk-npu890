@@ -250,7 +250,7 @@ public class GenerationService extends Service {
             env.put("SD_MTK_NPU_COND_CACHE", cacheDir.getAbsolutePath());
             env.put("SD_MTK_NPU_PIN_LAYERS", "0");
             env.put("SD_MTK_NPU_PIN_ANCHORS", "0");
-            env.put("SD_MTK_NPU_PREFETCH", "4");
+            env.put("SD_MTK_NPU_PREFETCH", "2");
             env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
             env.put("SD_MTK_NPU_DEADLINE", "1");
             env.put("SD_MTK_NPU_TAYLOR", String.valueOf(taylorMode));

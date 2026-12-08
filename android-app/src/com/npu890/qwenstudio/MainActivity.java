@@ -48,8 +48,12 @@ public class MainActivity extends Activity implements GenerationService.Listener
     private final Runnable telemetryTicker = new Runnable() {
         @Override
         public void run() {
-            pushJs("window.onTelemetry && window.onTelemetry(" + TelemetryHelper.getSystemState(MainActivity.this).toString() + ");");
-            mainHandler.postDelayed(this, 2500);
+            // Skip polling during active generation (GenerationService pushes live telemetry)
+            if (!GenerationService.isRunning()) {
+                pushJs("window.onTelemetry && window.onTelemetry(" + TelemetryHelper.getSystemState(MainActivity.this, false).toString() + ");");
+            }
+            // Low-power 20s idle cadence so CPU/GPU stay asleep at 1Hz LTPO when just browsing
+            mainHandler.postDelayed(this, 20000);
         }
     };
 
@@ -57,13 +61,12 @@ public class MainActivity extends Activity implements GenerationService.Listener
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setStatusBarColor(0xFF141218);
-        getWindow().setNavigationBarColor(0xFF1D1B20);
+        getWindow().setStatusBarColor(0xFF131314);
+        getWindow().setNavigationBarColor(0xFF1B1C1D);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(0xFF141218);
+        webView.setBackgroundColor(0xFF131314);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
         webView.setVerticalScrollBarEnabled(false);
         webView.setHorizontalScrollBarEnabled(false);
 
@@ -140,7 +143,7 @@ public class MainActivity extends Activity implements GenerationService.Listener
         });
 
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF141218);
+        root.setBackgroundColor(0xFF131314);
         root.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));

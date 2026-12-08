@@ -1382,16 +1382,34 @@ public:
             return wv;
         };
 
-        // ===== v8.0 QUAD-CORE STAGE-PIPELINED 4-TILE 576x576 WANVAE (ALL 4 TILES SIMULTANEOUSLY ON MDLA 0..3!) =====
-        // Peak CMA = 4 x 160 MB = 640 MB (100% CMA-safe!), ~3.2x faster 1K decode (~8-10s)!
+        // ===== v8.0 QUAD-CORE STAGE-PIPELINED 576x576 WANVAE (RAM-AWARE 2- OR 4-TILE BATCH!) =====
+        // Adapts batch size to MemAvailable so Android LMKD never SIGKILLs even under tight RAM.
         if (use_576_1c && total_tiles >= 2) {
             const size_t L0 = (size_t)TL, L1 = L0 * 2, L2 = L0 * 4, L3 = L0 * 8, L4 = L0 * 16;
             const size_t in_el[6]  = {L0*L0*64, L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288};
             const size_t out_el[6] = {L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288, L4*L4*4};
+            int max_batch = 4;
+            {
+                FILE* mf = fopen("/proc/meminfo", "r");
+                if (mf) {
+                    char line[128];
+                    while (fgets(line, sizeof(line), mf)) {
+                        long avail_kb = 0;
+                        if (sscanf(line, "MemAvailable: %ld kB", &avail_kb) == 1) {
+                            if (avail_kb < 4500000L) max_batch = 2;
+                            if (avail_kb < 2400000L) max_batch = 1;
+                            fprintf(stderr, "[MTK NPU 890] WanVAE MemAvailable=%.1f GB -> batch=%d\n", avail_kb / 1048576.0, max_batch);
+                            fflush(stderr);
+                            break;
+                        }
+                    }
+                    fclose(mf);
+                }
+            }
             bool all_ok = true;
 
-            for (int b0 = 0; b0 < total_tiles && all_ok; b0 += 4) {
-                const int bsz = std::min(4, total_tiles - b0);
+            for (int b0 = 0; b0 < total_tiles && all_ok; b0 += max_batch) {
+                const int bsz = std::min(max_batch, total_tiles - b0);
                 std::vector<uint16_t> cur[4];
                 {
                     std::thread ct[4];

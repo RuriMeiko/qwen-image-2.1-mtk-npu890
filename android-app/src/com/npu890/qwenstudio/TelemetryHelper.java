@@ -20,6 +20,13 @@ public class TelemetryHelper {
     public static final String MODEL_BASE_DIR = "/sdcard/Qwen21_NPU";
     public static final String OUTPUT_DIR = "/sdcard/Pictures/Qwen21_NPU";
 
+    // Cache static DLA inventory so idle telemetry does zero filesystem I/O
+    private static volatile JSONArray sCachedModels = null;
+    private static volatile int sCachedMaxAttnS = 0;
+    private static volatile boolean sCachedHasVae = false;
+    private static volatile boolean sCachedHasVae576 = false;
+    private static volatile boolean sLastHasStorage = false;
+
     public static double getBatteryTempC(Context ctx) {
         try {
             Intent i = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -83,7 +90,47 @@ public class TelemetryHelper {
         }
     }
 
+    private static synchronized void ensureModelsScanned(boolean force) {
+        boolean hasStorage = hasStorageAccess();
+        if (!force && sCachedModels != null && hasStorage == sLastHasStorage) return;
+        sLastHasStorage = hasStorage;
+
+        JSONArray models = new JSONArray();
+        addModelIfPresent(models, "ultra8", "Ultra 8-Step",
+                "Quad-Core MDLA 5.5 · Chi tiết & giải phẫu tốt nhất · 8st",
+                MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
+        addModelIfPresent(models, "turbo4", "Fast 4-Step",
+                "Quad-Core MDLA 5.5 · Tạo nhanh ~42s · 4st",
+                MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
+        addModelIfPresent(models, "base", "Studio Base",
+                "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
+                MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
+        sCachedModels = models;
+
+        int maxAttnS = 0;
+        if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_1152.dla").exists()) maxAttnS = 1152;
+        if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h8.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h16.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q512_2560.dla").exists()) maxAttnS = 2560;
+        if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k3328_h8.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_q560_k3360_h32.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q560_3360.dla").exists()) maxAttnS = 3360;
+        if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k4352_h8.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_q1088_k4352_h32.dla").exists() ||
+            new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q1088_4352.dla").exists()) maxAttnS = 4352;
+        sCachedMaxAttnS = maxAttnS;
+        sCachedHasVae = new File(MODEL_BASE_DIR + "/vae_dla/vae_s4.dla").exists();
+        sCachedHasVae576 = new File(MODEL_BASE_DIR + "/vae_576_1c_dla/vae_s4.dla").exists() ||
+                           new File(MODEL_BASE_DIR + "/vae_576_dla/vae_s4.dla").exists();
+    }
+
     public static JSONObject getSystemState(Context ctx) {
+        return getSystemState(ctx, false);
+    }
+
+    public static JSONObject getSystemState(Context ctx, boolean forceRescan) {
+        ensureModelsScanned(forceRescan);
         JSONObject o = new JSONObject();
         try {
             o.put("tempC", Math.round(getBatteryTempC(ctx) * 10.0) / 10.0);
@@ -100,35 +147,10 @@ public class TelemetryHelper {
             String friendlySoc = hw.toLowerCase().contains("6991") ? "Dimensity 9400 · NPU 890" : (hw + " · " + model);
             o.put("deviceName", friendlyModel);
             o.put("soc", friendlySoc);
-
-            JSONArray models = new JSONArray();
-            addModelIfPresent(models, "ultra8", "Ultra 8-Step",
-                    "Quad-Core MDLA 5.5 · Best Detail & Anatomy · 8st",
-                    MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
-            addModelIfPresent(models, "turbo4", "Fast 4-Step",
-                    "Quad-Core MDLA 5.5 · Rapid Iteration · 4st",
-                    MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
-            addModelIfPresent(models, "base", "Studio Base",
-                    "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
-                    MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
-            o.put("models", models);
-
-            int maxAttnS = 0;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_1152.dla").exists()) maxAttnS = 1152;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h8.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h16.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q512_2560.dla").exists()) maxAttnS = 2560;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k3328_h8.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_q560_k3360_h32.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q560_3360.dla").exists()) maxAttnS = 3360;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k4352_h8.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_q1088_k4352_h32.dla").exists() ||
-                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q1088_4352.dla").exists()) maxAttnS = 4352;
-            o.put("maxAttnS", maxAttnS);
-            o.put("hasVae", new File(MODEL_BASE_DIR + "/vae_dla/vae_s4.dla").exists());
-            o.put("hasVae576", new File(MODEL_BASE_DIR + "/vae_576_1c_dla/vae_s4.dla").exists() ||
-                               new File(MODEL_BASE_DIR + "/vae_576_dla/vae_s4.dla").exists());
+            o.put("models", sCachedModels != null ? sCachedModels : new JSONArray());
+            o.put("maxAttnS", sCachedMaxAttnS);
+            o.put("hasVae", sCachedHasVae);
+            o.put("hasVae576", sCachedHasVae576);
         } catch (Throwable ignored) {}
         return o;
     }
