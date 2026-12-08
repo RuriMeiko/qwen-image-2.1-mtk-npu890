@@ -9,9 +9,14 @@ PLATFORM_JAR="$SDK_ROOT/platforms/android-35/android.jar"
 JAVA_HOME="${JAVA_HOME:-/usr/lib/jvm/java-21-openjdk-amd64}"
 export PATH="$JAVA_HOME/bin:$PATH"
 
-SD_BIN="${1:?Usage: $0 <path/to/sd-cli-npu890> <path/to/libneuronusdk_adapter.mtk.so> [out.apk]}"
-NEURON_SO="${2:?Usage: $0 <path/to/sd-cli-npu890> <path/to/libneuronusdk_adapter.mtk.so> [out.apk]}"
+SD_BIN="${1:?Usage: $0 <path/to/sd-cli-npu890> <path/to/usdk/lib64/libneuronusdk_adapter.mtk.so> [out.apk]}"
+NEURON_SO="${2:?Usage: $0 <path/to/sd-cli-npu890> <path/to/usdk/lib64/libneuronusdk_adapter.mtk.so> [out.apk]}"
 OUT_APK="${3:-$APP_DIR/build/QwenNpuStudio-v8.apk}"
+
+if ! file "$NEURON_SO" | grep -q "64-bit"; then
+  echo "ERROR: $NEURON_SO is NOT 64-bit ARM64! Use usdk/lib64/libneuronusdk_adapter.mtk.so (not usdk/lib/)." >&2
+  exit 1
+fi
 
 BUILD="$APP_DIR/build"
 rm -rf "$BUILD"

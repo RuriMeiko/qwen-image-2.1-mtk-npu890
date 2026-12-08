@@ -145,7 +145,7 @@ git clone https://github.com/leejet/stable-diffusion.cpp
 
 ./android-app/build_apk.sh \
   ./stable-diffusion.cpp/build-android-npu/bin/sd-cli-npu890 \
-  "$SDK_BASE/usdk/lib/libneuronusdk_adapter.mtk.so" \
+  "$SDK_BASE/usdk/lib64/libneuronusdk_adapter.mtk.so" \
   QwenNpuStudio-v8.apk
 
 adb install -r -g QwenNpuStudio-v8.apk

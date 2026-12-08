@@ -185,7 +185,7 @@ public class MainActivity extends Activity implements GenerationService.Listener
             JSONArray arr = new JSONArray();
             try {
                 File dir = new File(TelemetryHelper.OUTPUT_DIR);
-                File[] files = dir.listFiles((d, name) -> name.endsWith(".png") || name.endsWith(".jpg"));
+                File[] files = dir.listFiles((d, name) -> !name.startsWith(".") && (name.endsWith(".png") || name.endsWith(".jpg")));
                 if (files != null) {
                     Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
                     int limit = Math.min(files.length, 80);
