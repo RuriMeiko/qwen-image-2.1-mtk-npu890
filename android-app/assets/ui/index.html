@@ -925,8 +925,8 @@
         <span class="img-meta-line mono" id="imgMeta">--</span>
         <div class="img-btns">
           <button class="sm-btn" id="btnShare">Chia sẻ</button>
-          <button class="sm-btn" id="btnAttachCur">Sửa ảnh này</button>
-          <button class="sm-btn" id="btnReuse">Dùng lại</button>
+          <button class="sm-btn" id="btnAttachCur">Sửa ảnh</button>
+          <button class="sm-btn" id="btnNewCanvas">Tạo mới</button>
         </div>
       </div>
     </div>
@@ -1144,6 +1144,7 @@
     dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i4_turbo',
     w: 512, h: 512, steps: 3, cfg: 1.0, shiftTerminal: 0.0, taylor: 2, seed: '',
     refPath: '', refUrl: '', refName: '',
+    activeFile: null,
     buf: 'A', curUrl: '', pinnedLive: true, selStep: null, lastPrevCnt: 0,
     openSheet: null, lbOpen: false, lbList: [], lbIdx: 0, lbHide: false
   };
@@ -1399,6 +1400,7 @@
 
       if (g.status === 'done' && prev === 'running') {
         haptic('confirm');
+        if (g.imageFile) S.activeFile = g.imageFile;
         toast(`Xong trong ${fmtSec(g.elapsedSec)}`);
         refreshGallery(true);
       } else if (g.status === 'error') {
@@ -1439,10 +1441,15 @@
     strip.scrollLeft = strip.scrollWidth;
   }
 
+  function activeItem() {
+    if (!S.activeFile) return null;
+    return S.gallery.find(it => it.file === S.activeFile) || null;
+  }
+
   function renderIdleCanvas() {
     if (S.gen.status === 'running') return;
-    if (S.gallery.length > 0) {
-      const it = S.gallery[0];
+    const it = activeItem();
+    if (it) {
       const m = it.meta || {};
       const w = m.width || it.imgW || 512, h = m.height || it.imgH || 512;
       $('emptyState').style.display = 'none';
@@ -1455,8 +1462,10 @@
       if (m.elapsedSec) parts.push(fmtSec(m.elapsedSec));
       $('imgMeta').textContent = parts.join(' · ');
     } else {
+      S.activeFile = null;
       $('emptyState').style.display = 'flex';
       $('stageWrap').classList.remove('show');
+      $('imgActions').classList.remove('show');
       setStageImg('', false);
     }
   }
@@ -1720,12 +1729,23 @@
     if (S.gen.previewHistory) renderFilm(S.gen.previewHistory);
   };
 
-  const openCurLB = () => { if (S.gen.status !== 'running' && S.gallery.length) { haptic('tick'); openLB(S.gallery, 0); } };
+  const openCurLB = () => {
+    const it = activeItem();
+    if (S.gen.status !== 'running' && it) {
+      const idx = Math.max(0, S.gallery.findIndex(x => x.file === it.file));
+      haptic('tick'); openLB(S.gallery, idx);
+    }
+  };
   $('imgA').onclick = openCurLB;
   $('imgB').onclick = openCurLB;
-  $('btnShare').onclick = () => { if (S.gallery[0]) { haptic('click'); Bridge && Bridge.shareImage(S.gallery[0].file); } };
-  $('btnAttachCur').onclick = () => { if (S.gallery[0]) { haptic('click'); attachItem(S.gallery[0]); } };
-  $('btnReuse').onclick = () => { if (S.gallery[0]) { haptic('click'); reuseItem(S.gallery[0]); } };
+  $('btnShare').onclick = () => { const it = activeItem(); if (it) { haptic('click'); Bridge && Bridge.shareImage(it.file); } };
+  $('btnAttachCur').onclick = () => { const it = activeItem(); if (it) { haptic('click'); attachItem(it); } };
+  $('btnNewCanvas').onclick = () => {
+    haptic('tick');
+    S.activeFile = null;
+    $('errBox').classList.remove('show');
+    renderIdleCanvas();
+  };
 
   $('btnCopyErr').onclick = () => { Bridge && Bridge.copyText($('errPre').textContent); toast('Đã copy'); };
   $('btnCloseErr').onclick = () => $('errBox').classList.remove('show');
@@ -1748,6 +1768,7 @@
   $('lbDel').onclick = () => {
     const it = S.lbList[S.lbIdx]; if (!it) return;
     haptic('heavy'); Bridge && Bridge.deleteImage(it.file);
+    if (S.activeFile === it.file) S.activeFile = null;
     S.lbList.splice(S.lbIdx, 1); refreshGallery(true); toast('Đã xoá ảnh');
     if (!S.lbList.length) closeLB();
     else { if (S.lbIdx >= S.lbList.length) S.lbIdx = S.lbList.length - 1; loadLB(0); }

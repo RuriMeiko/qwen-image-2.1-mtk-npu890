@@ -223,7 +223,17 @@ public class GenerationService extends Service {
                 cmd.add("-n"); cmd.add(negPrompt.isEmpty() ? " " : negPrompt);
             }
             if (!refImagePath.isEmpty() && new File(refImagePath).exists()) {
+                File mmprojQ8 = new File(TelemetryHelper.MODEL_BASE_DIR, "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf");
+                File mmprojF16 = new File(TelemetryHelper.MODEL_BASE_DIR, "mmproj-Qwen3VL-8B-Instruct-F16.gguf");
+                File mmproj = mmprojQ8.exists() ? mmprojQ8 : (mmprojF16.exists() ? mmprojF16 : null);
+                if (mmproj == null) {
+                    throw new RuntimeException("Thiếu file vision mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf trong /sdcard/Qwen21_NPU/");
+                }
+                cmd.add("--llm_vision"); cmd.add(mmproj.getAbsolutePath());
                 cmd.add("-r"); cmd.add(refImagePath);
+                // Image editing needs clean exact denoising passes (skipping 30 layers in 3-step edit makes background grainy)
+                if (steps < 4) steps = 4;
+                if (steps <= 4) taylorMode = 0;
             }
             cmd.add("--steps"); cmd.add(String.valueOf(steps));
             cmd.add("--cfg-scale"); cmd.add(String.format(Locale.US, "%.2f", cfgScale));
