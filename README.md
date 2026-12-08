@@ -62,10 +62,10 @@ Redesigned for maximum simplicity, zero idle battery drain, and full Qwen-Image-
 - **1-Tap 5-Version Model Switcher**: Switch instantly in the top-left header pill between **`INT4 Siêu Tốc · Mát (3st)`**, **`INT4 Cân Bằng (4st)`**, **`INT8 Nhanh 4-Step`**, **`INT8 Nét 8-Step (1K)`**, and **`Studio Base (CFG 5)`**.
 - **Immediate `5.0 GB` RAM Reclamation + Live Step Drafts + Dynamic Island**: Releases `Qwen3VL-8B` right after prompt encoding, renders `<1.5ms` grid-free step drafts (`S1..SN / LIVE`), keeps a full-screen pinch/pan/swipe-to-dismiss Gesture Lightbox + native Share, and drives official Android 16/17 `PROMOTED_ONGOING` Live Alerts on OPPO Find X8's Dynamic Island.
 
-| Studio & Docked Prompt Bar | Explore Presets (CH Play Style) | Live Step Draft & Flowing AI Aura | 120fps Gallery |
+| Ultra-Basic Main Screen (`0.00 FPS` Idle) | 5-Version Model Switcher | Inline Image Attach (`-r`) | 120fps Gallery |
 |:---:|:---:|:---:|:---:|
-| ![App Studio](assets/app_ui_main.png) | ![App Explore](assets/app_ui_explore.png) | ![App Live](assets/app_ui_loading.png) | ![App Gallery](assets/app_ui_gallery.png) |
-| *`0.2 FPS` idle · docked capsule* | *Featured carousel + Top Charts* | *`S1→S2` draft filmstrip + AI rim* | *Cached 120fps grid + Lightbox* |
+| ![App Main](assets/app_ui_main.png) | ![App Models](assets/app_ui_models.png) | ![App Attached](assets/app_ui_attached.png) | ![App Gallery](assets/app_ui_gallery.png) |
+| *`0.00 FPS` idle · Gemini prompt bar* | *1-tap INT4 / INT8 / Base picker* | *Inline `[🖼]` photo attach + `Sửa`* | *Cached grid + Gesture Lightbox* |
 
 ---
 

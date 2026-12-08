@@ -70,10 +70,12 @@
   }
 
   .top-left {
+    flex: 1;
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 8px;
     min-width: 0;
+    overflow: hidden;
   }
 
   .logo {
@@ -87,9 +89,9 @@
   .model-trigger {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 34px;
-    padding: 0 12px;
+    padding: 0 11px;
     border-radius: 999px;
     border: 1px solid var(--outline);
     background: var(--surf);
@@ -97,11 +99,14 @@
     font-size: 13px;
     font-weight: 600;
     cursor: pointer;
-    max-width: 195px;
+    max-width: 100%;
+    min-width: 0;
+    flex-shrink: 1;
     transition: transform 120ms var(--ease), background-color 120ms ease;
   }
   .model-trigger:active { transform: scale(0.96); background: var(--surf-2); }
-  .model-trigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .model-trigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .model-trigger svg { flex-shrink: 0; opacity: 0.8; }
 
   .top-right {
     display: flex;
@@ -470,7 +475,7 @@
   /* ── Bottom Unified Gemini/ChatGPT Input Bar ──────────── */
   .dock {
     flex-shrink: 0;
-    padding: 8px 14px 12px;
+    padding: 8px 14px 14px;
     background: var(--bg);
     border-top: 1px solid var(--outline);
   }
@@ -480,7 +485,7 @@
     display: none;
     align-items: center;
     gap: 10px;
-    padding: 7px 10px;
+    padding: 8px 10px;
     margin-bottom: 8px;
     border-radius: 16px;
     background: var(--surf);
@@ -567,16 +572,18 @@
 
   .prompt-ta {
     flex: 1;
+    height: 38px;
     min-height: 38px;
     max-height: 112px;
-    padding: 8px 4px;
+    padding: 9px 4px 8px;
     border: none;
     background: transparent;
     color: var(--text);
     font-family: var(--font);
     font-size: 14.5px;
-    line-height: 1.4;
+    line-height: 21px;
     resize: none;
+    overflow-y: hidden;
     outline: none;
     user-select: text;
   }
@@ -699,6 +706,7 @@
   .opt-badge {
     font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
     background: var(--surf-3); color: var(--text-2); flex-shrink: 0;
+    font-variant-numeric: tabular-nums; letter-spacing: 0.01em;
   }
   .opt-row.selected .opt-badge { background: var(--primary); color: var(--on-primary); }
 
@@ -788,12 +796,13 @@
   .meta-p { padding: 11px 13px; border-radius: 14px; background: var(--surf-2); font-size: 13px; line-height: 1.48; user-select: text; }
 
   .toast {
-    position: fixed; left: 50%; bottom: 92px;
-    transform: translate3d(-50%, 12px, 0);
+    position: fixed; left: 50%; top: 64px;
+    transform: translate3d(-50%, -10px, 0);
     padding: 8px 15px; border-radius: 999px;
     background: var(--text); color: var(--bg);
     font-size: 12.5px; font-weight: 600; z-index: 120;
     opacity: 0; pointer-events: none;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
     transition: opacity 150ms ease, transform 200ms var(--ease-decel);
     white-space: nowrap;
   }
@@ -821,7 +830,7 @@
         <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#qg)"/>
       </svg>
       <button class="model-trigger" id="btnModel">
-        <span id="modelLabel">INT4 Siêu Tốc · Mát</span>
+        <span id="modelLabel">INT4 · 3st</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
     </div>
@@ -938,8 +947,8 @@
     </div>
 
     <div class="quick-tools">
-      <button class="tool-pill mono" id="btnSize">
-        <span id="sizeLabel">512px · 3 bước</span>
+      <button class="tool-pill" id="btnSize">
+        <span id="sizeLabel" style="font-variant-numeric:tabular-nums">512px · 3 bước</span>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
       <button class="tool-pill" id="btnPresets">
@@ -956,7 +965,7 @@
           <path d="M21 15l-5-5L5 21"/>
         </svg>
       </button>
-      <textarea class="prompt-ta" id="promptIn" rows="1" placeholder="Mô tả ảnh hoặc đính kèm ảnh để sửa..."></textarea>
+      <textarea class="prompt-ta" id="promptIn" rows="1" placeholder="Mô tả ảnh muốn tạo..."></textarea>
       <button class="send-btn" id="btnGo">Tạo</button>
     </div>
   </footer>
@@ -1006,12 +1015,12 @@
   </div>
   <div class="sec-lbl">Kích thước ảnh</div>
   <div class="grid-2" id="resGrid">
-    <button class="choice mono" data-w="512" data-h="512">1:1 · 512px (Nhanh)</button>
-    <button class="choice mono" data-w="512" data-h="768">2:3 · 512×768</button>
-    <button class="choice mono" data-w="768" data-h="512">3:2 · 768×512</button>
-    <button class="choice mono" data-w="768" data-h="1024">3:4 · 768×1024</button>
-    <button class="choice mono" data-w="1024" data-h="768">4:3 · 1024×768</button>
-    <button class="choice mono" data-w="1024" data-h="1024">1:1 · 1024px (1K)</button>
+    <button class="choice" data-w="512" data-h="512">1:1 · 512px (Nhanh)</button>
+    <button class="choice" data-w="512" data-h="768">2:3 · 512×768</button>
+    <button class="choice" data-w="768" data-h="512">3:2 · 768×512</button>
+    <button class="choice" data-w="768" data-h="1024">3:4 · 768×1024</button>
+    <button class="choice" data-w="1024" data-h="768">4:3 · 1024×768</button>
+    <button class="choice" data-w="1024" data-h="1024">1:1 · 1024px (1K)</button>
   </div>
 
   <div class="sec-lbl">Số bước (Steps)</div>
@@ -1106,7 +1115,7 @@
   const $ = (id) => document.getElementById(id);
 
   const PRESETS = [
-    { name: 'Mèo nắng sớm', sub: '512×512 · 4 bước · Siêu nhanh', w: 512, h: 512, st: 4, m: 'i4_turbo',
+    { name: 'Mèo nắng sớm', sub: '512×512 · 3 bước · Siêu nhanh & mát', w: 512, h: 512, st: 3, m: 'i4_fast3',
       p: 'A fluffy orange tabby cat resting on a sunlit oak windowsill, warm morning rays, photorealistic, sharp focus' },
     { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'i4_turbo',
       p: 'Editorial golden hour portrait of a young East Asian woman near a cafe window, soft warm sunlight, natural skin texture, Leica 35mm f/1.4 bokeh, photorealistic' },
@@ -1155,8 +1164,14 @@
   }
   function autoGrow() {
     const el = $('promptIn');
-    el.style.height = 'auto';
-    el.style.height = Math.min(112, Math.max(38, el.scrollHeight)) + 'px';
+    el.style.height = '38px';
+    const sh = el.scrollHeight;
+    if (el.value.length > 0 && sh > 38) {
+      el.style.height = Math.min(112, sh) + 'px';
+      el.style.overflowY = sh > 112 ? 'auto' : 'hidden';
+    } else {
+      el.style.overflowY = 'hidden';
+    }
   }
 
   // Stage dual-buffer cross-fade
@@ -1199,16 +1214,25 @@
     else if (w > h) b.classList.add('landscape');
   }
 
+  const SHORT_LABELS = {
+    i4_fast3: 'INT4 · 3st',
+    i4_turbo: 'INT4 · 4st',
+    turbo4:   'INT8 · 4st',
+    ultra8:   'INT8 · 8st',
+    base:     'Studio Base'
+  };
+
   function renderUI() {
     const models = (S.tel && S.tel.models) || [];
     const cur = models.find(m => m.id === S.modelId);
-    $('modelLabel').textContent = cur ? cur.label : 'Qwen 2.1';
+    $('modelLabel').textContent = SHORT_LABELS[S.modelId] || (cur ? cur.label : 'Qwen 2.1');
     const res = S.w === S.h ? `${S.w}px` : `${S.w}×${S.h}`;
     $('sizeLabel').textContent = `${res} · ${S.steps} bước`;
 
     const hasImg = !!S.refPath;
     $('btnAttach').classList.toggle('has-img', hasImg);
     $('attachChip').classList.toggle('show', hasImg);
+    $('promptIn').placeholder = hasImg ? 'Nhập yêu cầu sửa ảnh...' : 'Mô tả ảnh muốn tạo...';
     if (hasImg) {
       $('attachThumb').src = S.refUrl;
       $('attachName').textContent = S.refName || 'Ảnh đính kèm';
@@ -1265,7 +1289,7 @@
           <div class="opt-name">${esc(m.label)}</div>
           <div class="opt-desc">${esc(m.desc)}</div>
         </div>
-        <span class="opt-badge mono">${badge}</span>
+        <span class="opt-badge">${badge}</span>
       `;
       row.onclick = () => {
         if (!m.ready) return;
