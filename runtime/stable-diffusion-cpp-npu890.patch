@@ -1,0 +1,267 @@
+diff --git a/src/model/diffusion/qwen_image_2_1.hpp b/src/model/diffusion/qwen_image_2_1.hpp
+index cb04405..6685b10 100644
+--- a/src/model/diffusion/qwen_image_2_1.hpp
++++ b/src/model/diffusion/qwen_image_2_1.hpp
+@@ -2,6 +2,7 @@
+ #define __SD_MODEL_DIFFUSION_QWEN_IMAGE_2_1_H__
+ 
+ #include "model/diffusion/qwen_image.hpp"
++#include "model/diffusion/mtk_npu890_qwen21.hpp"
+ 
+ namespace Qwen {
+ 
+@@ -152,23 +153,61 @@ namespace Qwen {
+     };
+ 
+     class QwenImage21Attention : public QwenImageAttention {
++        int layer_idx = -1;
+     public:
+-        QwenImage21Attention(const QwenImage21Config& config)
+-            : QwenImageAttention(config.hidden_size, config.head_dim, config.hidden_size / config.head_dim, 0, 0, false, false) {
++        QwenImage21Attention(const QwenImage21Config& config, int layer_idx = -1)
++            : QwenImageAttention(config.hidden_size, config.head_dim, config.hidden_size / config.head_dim, 0, 0, false, false),
++              layer_idx(layer_idx) {
+             for (const auto* name : {"add_q_proj", "add_k_proj", "add_v_proj", "norm_added_q", "norm_added_k", "to_add_out"}) {
+                 blocks.erase(name);
+             }
++#ifdef SD_MEDIATEK_NPU890
++            if (layer_idx >= 0 && MtkNpu890::Engine::instance().enabled()) {
++                for (const auto* name : {"to_q", "to_k", "to_v", "to_out.0"}) {
++                    blocks.erase(name);
++                }
++            }
++#endif
+         }
+ 
+         ggml_tensor* forward(GGMLRunnerContext* ctx, ggml_tensor* x, ggml_tensor* pe, const std::vector<QwenImage21Segment>& segments, const std::vector<ggml_tensor*>& masks) {
+             int64_t heads = x->ne[0] / dim_head;
+-            auto project  = [&](const char* name) {
+-                auto h = std::dynamic_pointer_cast<Linear>(blocks[name])->forward(ctx, x);
+-                return ggml_reshape_4d(ctx->ggml_ctx, h, dim_head, heads, x->ne[1], x->ne[2]);
+-            };
+-            auto q              = project("to_q");
+-            auto k              = project("to_k");
+-            auto v              = project("to_v");
++#ifdef SD_MEDIATEK_NPU890
++            const bool use_npu = (layer_idx >= 0 && MtkNpu890::Engine::instance().enabled());
++            if (use_npu && heads == 32 && dim_head == 128 && x->ne[2] == 1 &&
++                MtkNpu890::Engine::instance().attn_enabled((int)x->ne[1])) {
++                auto qkv = MtkNpu890::npu_linear(ctx->ggml_ctx, x, layer_idx, 0, (int)x->ne[0], (int)(3 * x->ne[0]));
++                std::map<std::string, ggml_tensor*> mq, mk;
++                blocks["norm_q"]->get_param_tensors(mq, "");
++                blocks["norm_k"]->get_param_tensors(mk, "");
++                std::vector<MtkNpu890::AttnSeg> segs;
++                segs.reserve(segments.size());
++                for (const auto& segment : segments) {
++                    segs.push_back({segment.start, segment.end, segment.image_index < 0});
++                }
++                auto result = MtkNpu890::npu_qkv_rope_attn(ctx->ggml_ctx, qkv, mq["weight"], mk["weight"], pe, layer_idx, segs);
++                return MtkNpu890::npu_linear(ctx->ggml_ctx, result, layer_idx, 1, (int)result->ne[0], (int)result->ne[0]);
++            }
++#endif
++            ggml_tensor *q, *k, *v;
++#ifdef SD_MEDIATEK_NPU890
++            if (use_npu) {
++                auto qkv   = MtkNpu890::npu_linear(ctx->ggml_ctx, x, layer_idx, 0, (int)x->ne[0], (int)(3 * x->ne[0]));
++                auto parts = ggml_ext_chunk(ctx->ggml_ctx, qkv, 3, 0);
++                q          = ggml_reshape_4d(ctx->ggml_ctx, ggml_cont(ctx->ggml_ctx, parts[0]), dim_head, heads, x->ne[1], x->ne[2]);
++                k          = ggml_reshape_4d(ctx->ggml_ctx, ggml_cont(ctx->ggml_ctx, parts[1]), dim_head, heads, x->ne[1], x->ne[2]);
++                v          = ggml_reshape_4d(ctx->ggml_ctx, ggml_cont(ctx->ggml_ctx, parts[2]), dim_head, heads, x->ne[1], x->ne[2]);
++            } else
++#endif
++            {
++                auto project = [&](const char* name) {
++                    auto h = std::dynamic_pointer_cast<Linear>(blocks[name])->forward(ctx, x);
++                    return ggml_reshape_4d(ctx->ggml_ctx, h, dim_head, heads, x->ne[1], x->ne[2]);
++                };
++                q = project("to_q");
++                k = project("to_k");
++                v = project("to_v");
++            }
+             q                   = std::dynamic_pointer_cast<RMSNorm>(blocks["norm_q"])->forward(ctx, q);
+             k                   = std::dynamic_pointer_cast<RMSNorm>(blocks["norm_k"])->forward(ctx, k);
+             q                   = Rope::apply_rope(ctx->ggml_ctx, q, pe);
+@@ -182,6 +221,11 @@ namespace Qwen {
+                 auto out            = ggml_ext_attention_ext(ctx, sq, sk, sv, heads, masks[i], true, ctx->flash_attn_enabled);
+                 result              = result == nullptr ? out : ggml_concat(ctx->ggml_ctx, result, out, 1);
+             }
++#ifdef SD_MEDIATEK_NPU890
++            if (use_npu) {
++                return MtkNpu890::npu_linear(ctx->ggml_ctx, result, layer_idx, 1, (int)result->ne[0], (int)result->ne[0]);
++            }
++#endif
+             auto to_out = std::dynamic_pointer_cast<Linear>(blocks["to_out.0"]);
+             if (sd_backend_is(ctx->backend, "Vulkan") || sd_backend_is(ctx->backend, "ROCm")) {
+                 to_out->set_force_prec_f32(true);
+@@ -191,18 +235,30 @@ namespace Qwen {
+     };
+ 
+     class QwenImage21TransformerBlock : public GGMLBlock {
++        int layer_idx         = -1;
++        int hidden_size       = 4096;
++        int intermediate_size = 12288;
+     public:
+-        QwenImage21TransformerBlock(const QwenImage21Config& config) {
++        QwenImage21TransformerBlock(const QwenImage21Config& config, int layer_idx = -1)
++            : layer_idx(layer_idx),
++              hidden_size((int)config.hidden_size),
++              intermediate_size((int)config.intermediate_size) {
+             blocks["img_norm1"] = std::make_shared<LayerNorm>(config.hidden_size, 1e-6f, false);
+             blocks["img_norm2"] = std::make_shared<LayerNorm>(config.hidden_size, 1e-6f, false);
+-            blocks["attn"]      = std::make_shared<QwenImage21Attention>(config);
+-            if (config.fused_mlp) {
+-                blocks["img_mlp.gate_up"] = std::make_shared<Linear>(config.hidden_size, 2 * config.intermediate_size, false);
+-            } else {
+-                blocks["img_mlp.proj"]       = std::make_shared<Linear>(config.hidden_size, config.intermediate_size, false);
+-                blocks["img_mlp.gate_layer"] = std::make_shared<Linear>(config.hidden_size, config.intermediate_size, false);
++            blocks["attn"]      = std::make_shared<QwenImage21Attention>(config, layer_idx);
++            bool skip_mlp       = false;
++#ifdef SD_MEDIATEK_NPU890
++            skip_mlp = (layer_idx >= 0 && MtkNpu890::Engine::instance().enabled());
++#endif
++            if (!skip_mlp) {
++                if (config.fused_mlp) {
++                    blocks["img_mlp.gate_up"] = std::make_shared<Linear>(config.hidden_size, 2 * config.intermediate_size, false);
++                } else {
++                    blocks["img_mlp.proj"]       = std::make_shared<Linear>(config.hidden_size, config.intermediate_size, false);
++                    blocks["img_mlp.gate_layer"] = std::make_shared<Linear>(config.hidden_size, config.intermediate_size, false);
++                }
++                blocks["img_mlp.out"] = std::make_shared<Linear>(config.intermediate_size, config.hidden_size, false);
+             }
+-            blocks["img_mlp.out"] = std::make_shared<Linear>(config.intermediate_size, config.hidden_size, false);
+         }
+ 
+         static ggml_tensor* modulate(ggml_context* ctx, ggml_tensor* x, ggml_tensor* params, int64_t prefix_length, bool gate = false) {
+@@ -220,6 +276,18 @@ namespace Qwen {
+         }
+ 
+         ggml_tensor* forward(GGMLRunnerContext* ctx, ggml_tensor* x, const std::vector<ggml_tensor*>& modulation, ggml_tensor* pe, const QwenImage21Layout& layout, const std::vector<ggml_tensor*>& masks) {
++#ifdef SD_MEDIATEK_NPU890
++            if (layer_idx >= 0 && MtkNpu890::Engine::instance().enabled() && x->ne[2] == 1) {
++                auto h       = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[0], layout.prefix_length);
++                h            = std::dynamic_pointer_cast<QwenImage21Attention>(blocks["attn"])->forward(ctx, h, pe, layout.segments, masks);
++                x            = MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[1], layout.prefix_length);
++                h            = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[2], layout.prefix_length);
++                auto gate_up = MtkNpu890::npu_linear(ctx->ggml_ctx, h, layer_idx, 2, hidden_size, 2 * intermediate_size);
++                h            = MtkNpu890::npu_swiglu(ctx->ggml_ctx, gate_up);
++                h            = MtkNpu890::npu_linear(ctx->ggml_ctx, h, layer_idx, 3, intermediate_size, hidden_size);
++                return MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[3], layout.prefix_length);
++            }
++#endif
+             auto h = std::dynamic_pointer_cast<LayerNorm>(blocks["img_norm1"])->forward(ctx, x);
+             h      = modulate(ctx->ggml_ctx, h, modulation[0], layout.prefix_length);
+             h      = std::dynamic_pointer_cast<QwenImage21Attention>(blocks["attn"])->forward(ctx, h, pe, layout.segments, masks);
+@@ -257,7 +325,7 @@ namespace Qwen {
+             blocks["norm_out.norm"]                     = std::make_shared<LayerNorm>(config.hidden_size, 1e-6f, false);
+             blocks["proj_out"]                          = std::make_shared<Linear>(config.hidden_size, config.out_channels, false);
+             for (int i = 0; i < config.num_layers; ++i) {
+-                blocks["transformer_blocks." + std::to_string(i)] = std::make_shared<QwenImage21TransformerBlock>(config);
++                blocks["transformer_blocks." + std::to_string(i)] = std::make_shared<QwenImage21TransformerBlock>(config, i);
+             }
+         }
+ 
+@@ -311,6 +379,12 @@ namespace Qwen {
+             model.init(params_ctx, weights, prefix);
+         }
+ 
++        ~QwenImage21Runner() override {
++#ifdef SD_MEDIATEK_NPU890
++            MtkNpu890::Engine::instance().release_all();
++#endif
++        }
++
+         std::string get_desc() override { return "qwen_image_2_1"; }
+ 
+         void get_param_tensors(std::map<std::string, ggml_tensor*>& tensors, const std::string& prefix) override {
+diff --git a/src/model/vae/wan_vae.hpp b/src/model/vae/wan_vae.hpp
+index 035deae..d9ba113 100644
+--- a/src/model/vae/wan_vae.hpp
++++ b/src/model/vae/wan_vae.hpp
+@@ -10,6 +10,9 @@
+ #include "model/common/block.hpp"
+ #include "model/vae/vae.hpp"
+ #include "model_loader.h"
++#ifdef SD_MEDIATEK_NPU890
++#include "model/diffusion/mtk_npu890_qwen21.hpp"
++#endif
+ 
+ namespace WAN {
+ 
+@@ -1485,6 +1488,20 @@ namespace WAN {
+         sd::Tensor<float> _compute(const int n_threads,
+                                    const sd::Tensor<float>& z,
+                                    bool decode_graph) override {
++#ifdef SD_MEDIATEK_NPU890
++            MtkNpu890::Engine::instance().release_all();
++            if (decode_graph && version == VERSION_QWEN_IMAGE_2_1 && MtkNpu890::Engine::instance().vae_enabled()) {
++                const bool is_4d_512 = (z.dim() == 4 && z.shape()[0] == 32 && z.shape()[1] == 32 && z.shape()[2] == 64 && z.shape()[3] == 1);
++                const bool is_5d_512 = (z.dim() == 5 && z.shape()[0] == 32 && z.shape()[1] == 32 && z.shape()[2] == 1 && z.shape()[3] == 64 && z.shape()[4] == 1);
++                if (is_4d_512 || is_5d_512) {
++                    sd::Tensor<float> out(is_4d_512 ? std::vector<int64_t>{512, 512, 4, 1}
++                                                    : std::vector<int64_t>{512, 512, 1, 4, 1});
++                    if (MtkNpu890::Engine::instance().decode_wan_vae_512(z.data(), out.data())) {
++                        return out;
++                    }
++                }
++            }
++#endif
+             sd::Tensor<float> input;
+             if (z.dim() == 4) {
+                 input = z.unsqueeze(2);
+diff --git a/src/pipeline/image.cpp b/src/pipeline/image.cpp
+index 3ef5318..45bf168 100644
+--- a/src/pipeline/image.cpp
++++ b/src/pipeline/image.cpp
+@@ -441,8 +441,50 @@ namespace sd::pipeline {
+         sd->compute_ip_adapter_tokens(sd_img_gen_params->ip_adapter_image, sd_img_gen_params->ip_adapter_strength);
+         int64_t prepare_start_ms         = ggml_time_ms();
+         condition_params.zero_out_masked = false;
+-        auto cond                        = sd->cond_stage_model->get_learned_condition(sd->n_threads,
+-                                                                                       condition_params);
++        SDCondition cond;
++#ifdef SD_MEDIATEK_NPU890
++        std::string cond_cache_file;
++        const char* cond_cache_dir = getenv("SD_MTK_NPU_COND_CACHE");
++        if (cond_cache_dir && cond_cache_dir[0] && latents->ref_images.empty() &&
++            !request->use_uncond && !request->use_high_noise_uncond && !request->use_img_uncond) {
++            uint64_t h = 14695981039346656037ULL;
++            for (unsigned char c : request->prompt) { h ^= c; h *= 1099511628211ULL; }
++            char buf[512];
++            snprintf(buf, sizeof(buf), "%s/q21_cond_%016llx.bin", cond_cache_dir, (unsigned long long)h);
++            cond_cache_file = buf;
++            if (FILE* fc = fopen(cond_cache_file.c_str(), "rb")) {
++                uint32_t magic = 0, nd = 0;
++                if (fread(&magic, 4, 1, fc) == 1 && magic == 0x31324351 && fread(&nd, 4, 1, fc) == 1 && nd > 0 && nd <= 8) {
++                    std::vector<int64_t> sh(nd);
++                    if (fread(sh.data(), sizeof(int64_t), nd, fc) == nd) {
++                        sd::Tensor<float> ca(sh);
++                        if (fread(ca.data(), sizeof(float), (size_t)ca.numel(), fc) == (size_t)ca.numel()) {
++                            cond.c_crossattn = std::move(ca);
++                            LOG_INFO("[MTK NPU 890] Prompt embedding cache HIT (%s) -> skipped Qwen3VL-8B!", cond_cache_file.c_str());
++                        }
++                    }
++                }
++                fclose(fc);
++            }
++        }
++        if (cond.empty())
++#endif
++        {
++            cond = sd->cond_stage_model->get_learned_condition(sd->n_threads, condition_params);
++#ifdef SD_MEDIATEK_NPU890
++            if (!cond.empty() && !cond.c_crossattn.empty() && !cond_cache_file.empty()) {
++                if (FILE* fc = fopen(cond_cache_file.c_str(), "wb")) {
++                    uint32_t magic = 0x31324351;
++                    uint32_t nd = (uint32_t)cond.c_crossattn.dim();
++                    fwrite(&magic, 4, 1, fc);
++                    fwrite(&nd, 4, 1, fc);
++                    fwrite(cond.c_crossattn.shape().data(), sizeof(int64_t), nd, fc);
++                    fwrite(cond.c_crossattn.data(), sizeof(float), (size_t)cond.c_crossattn.numel(), fc);
++                    fclose(fc);
++                }
++            }
++#endif
++        }
+         if (cond.empty()) {
+             LOG_ERROR("failed to encode prompt");
+             return std::nullopt;
