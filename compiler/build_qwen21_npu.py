@@ -161,11 +161,13 @@ def quantize_mse_optimal(W_f32, bits=8):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--gguf", required=True)
-    ap.add_argument("--lora", required=True)
+    ap.add_argument("--lora", default="", help="Optional Turbo LoRA safetensors; omit for undistilled Base model")
     ap.add_argument("--compiler", required=True)
     ap.add_argument("--sdk-lib", required=True)
     ap.add_argument("--poc-lib", default="")
     ap.add_argument("--out-dir", required=True)
+    ap.add_argument("--dla-name", default="", help="Custom output subdir name (default: dla_<S>_i<bits>)")
+    ap.add_argument("--skip-shell", action="store_true")
     ap.add_argument("--bits", type=int, default=8, choices=[4, 8])
     ap.add_argument("--h-chunk", type=int, default=36)
     ap.add_argument("--w-chunk", type=int, default=32)
@@ -174,17 +176,20 @@ def main():
     ap.add_argument("--adb-remote-dir", default="")
     args = ap.parse_args()
 
-    dla_dir = os.path.join(args.out_dir, f"dla_{args.h_chunk * args.w_chunk}_i{args.bits}")
+    subdir = args.dla_name if args.dla_name else f"dla_{args.h_chunk * args.w_chunk}_i{args.bits}"
+    dla_dir = os.path.join(args.out_dir, subdir)
     os.makedirs(dla_dir, exist_ok=True)
     tmp_dir = os.path.join(args.out_dir, "tmp_bins")
     os.makedirs(tmp_dir, exist_ok=True)
 
     ver, kvs, tensors, order, data_start = parse_gguf(args.gguf)
-    shell_path = os.path.join(args.out_dir, f"qwen21_shell_i{args.bits}.gguf")
-    if not os.path.exists(shell_path):
-        write_shell_gguf(shell_path, ver, kvs, tensors, order, data_start, args.gguf)
+    if not args.skip_shell:
+        shell_path = os.path.join(args.out_dir, f"qwen21_shell_i{args.bits}.gguf")
+        if not os.path.exists(shell_path):
+            write_shell_gguf(shell_path, ver, kvs, tensors, order, data_start, args.gguf)
 
-    lora = SafeTensorsReader(args.lora)
+    lora = SafeTensorsReader(args.lora) if args.lora else None
+    print(f"Building {subdir} (bits={args.bits}, lora={'NONE (Base Undistilled)' if lora is None else os.path.basename(args.lora)})", flush=True)
     s_outs = np.zeros((NUM_LAYERS, 4), dtype=np.float32)
     sout_cache_path = os.path.join(dla_dir, "s_outs_cache.json")
     sout_cache = {}
@@ -243,11 +248,11 @@ def main():
             dims, gtype, off = tensors[gguf_name]
             fgguf.seek(data_start + off)
             W = dequant_gguf(fgguf.read(tensor_nbytes(dims, gtype)), dims, gtype)
-            base = gguf_name[:-len(".weight")]
-            A = lora.read_f32(f"transformer.{base}.lora_A.weight")
-            B = lora.read_f32(f"transformer.{base}.lora_B.weight")
-            dW = B @ A
-            W += dW
+            if lora is not None:
+                base = gguf_name[:-len(".weight")]
+                A = lora.read_f32(f"transformer.{base}.lora_A.weight")
+                B = lora.read_f32(f"transformer.{base}.lora_B.weight")
+                W += B @ A
             return W
 
         inflight = {}

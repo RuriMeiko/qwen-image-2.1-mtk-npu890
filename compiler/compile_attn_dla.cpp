@@ -13,33 +13,48 @@
 } while (0)
 
 // Compile Multi-Head Self-Attention (FP16) for MediaTek MT6991 (MDLA 5.5):
-//   Inputs : Q [H, S, D] (pre-scaled by 1/sqrt(D)), K [H, S, D], V [H, S, D], Mask [1, S, S]
-//   Outputs: O [H, S, D] = Softmax(Q @ K^T + Mask) @ V
-// Usage: compile_attn_dla <H> <S> <D> <out.dla>
+//   Supports full-sequence (Sq == Sk) AND L1-SRAM Q-Tiled Flash-style Attention (Sq = 512, Sk = 2560..4352, 5x faster at 1K!):
+//   Inputs : Q [H, Sq, D] (pre-scaled by 1/sqrt(D)), K [H, Sk, D], V [H, Sk, D], Mask [1, Sq, Sk]
+//   Outputs: O [H, Sq, D] = Softmax(Q @ K^T + Mask) @ V
+// Usage:
+//   compile_attn_dla <H> <S> <D> <out.dla>           (Sq = Sk = S)
+//   compile_attn_dla <H> <Sq> <Sk> <D> <out.dla>     (Q-Tiled L1-SRAM Attention)
 int main(int argc, char** argv) {
-    uint32_t H = argc > 1 ? (uint32_t)atoi(argv[1]) : 32;
-    uint32_t S = argc > 2 ? (uint32_t)atoi(argv[2]) : 1152;
-    uint32_t D = argc > 3 ? (uint32_t)atoi(argv[3]) : 128;
-    const char* out_path = argc > 4 ? argv[4] : "attn_1152.dla";
+    uint32_t H = 32, Sq = 1152, Sk = 1152, D = 128;
+    const char* out_path = "attn_1152.dla";
+    if (argc >= 6) {
+        H = (uint32_t)atoi(argv[1]);
+        Sq = (uint32_t)atoi(argv[2]);
+        Sk = (uint32_t)atoi(argv[3]);
+        D = (uint32_t)atoi(argv[4]);
+        out_path = argv[5];
+    } else if (argc >= 5) {
+        H = (uint32_t)atoi(argv[1]);
+        Sq = Sk = (uint32_t)atoi(argv[2]);
+        D = (uint32_t)atoi(argv[3]);
+        out_path = argv[4];
+    }
 
     NeuronModel* m = nullptr;
     CHECK(NeuronModel_create(&m));
 
-    uint32_t qkv_d[3] = {H, S, D};
-    uint32_t sc_d[3]  = {H, S, S};
-    uint32_t mk_d[3]  = {1, S, S};
+    uint32_t q_d[3]  = {H, Sq, D};
+    uint32_t kv_d[3] = {H, Sk, D};
+    uint32_t sc_d[3] = {H, Sq, Sk};
+    uint32_t mk_d[3] = {1, Sq, Sk};
 
-    NeuronOperandType t_qkv = { NEURON_TENSOR_FLOAT16, 3, qkv_d, 0.0f, 0 };
-    NeuronOperandType t_sc  = { NEURON_TENSOR_FLOAT16, 3, sc_d,  0.0f, 0 };
-    NeuronOperandType t_mk  = { NEURON_TENSOR_FLOAT16, 3, mk_d,  0.0f, 0 };
+    NeuronOperandType t_q   = { NEURON_TENSOR_FLOAT16, 3, q_d,  0.0f, 0 };
+    NeuronOperandType t_kv  = { NEURON_TENSOR_FLOAT16, 3, kv_d, 0.0f, 0 };
+    NeuronOperandType t_sc  = { NEURON_TENSOR_FLOAT16, 3, sc_d, 0.0f, 0 };
+    NeuronOperandType t_mk  = { NEURON_TENSOR_FLOAT16, 3, mk_d, 0.0f, 0 };
     NeuronOperandType t_b   = { NEURON_BOOL, 0, nullptr, 0.0f, 0 };
     NeuronOperandType t_i   = { NEURON_INT32, 0, nullptr, 0.0f, 0 };
     NeuronOperandType t_f16 = { NEURON_FLOAT16, 0, nullptr, 0.0f, 0 };
 
-    CHECK(NeuronModel_addOperand(m, &t_qkv)); // 0: Q (pre-scaled)
-    CHECK(NeuronModel_addOperand(m, &t_qkv)); // 1: K
-    CHECK(NeuronModel_addOperand(m, &t_qkv)); // 2: V
-    CHECK(NeuronModel_addOperand(m, &t_mk));  // 3: Mask [1, S, S]
+    CHECK(NeuronModel_addOperand(m, &t_q));   // 0: Q (pre-scaled)
+    CHECK(NeuronModel_addOperand(m, &t_kv));  // 1: K
+    CHECK(NeuronModel_addOperand(m, &t_kv));  // 2: V
+    CHECK(NeuronModel_addOperand(m, &t_mk));  // 3: Mask [1, Sq, Sk]
     CHECK(NeuronModel_addOperand(m, &t_b));   // 4: false
     CHECK(NeuronModel_addOperand(m, &t_b));   // 5: true
     CHECK(NeuronModel_addOperand(m, &t_sc));  // 6: scores = Q @ K^T
@@ -48,7 +63,7 @@ int main(int argc, char** argv) {
     CHECK(NeuronModel_addOperand(m, &t_f16)); // 9: beta = 1.0 (MUST be FP16 for FP16 Softmax!)
     CHECK(NeuronModel_addOperand(m, &t_i));   // 10: axis = -1
     CHECK(NeuronModel_addOperand(m, &t_sc));  // 11: probs = Softmax(masked)
-    CHECK(NeuronModel_addOperand(m, &t_qkv)); // 12: out = probs @ V
+    CHECK(NeuronModel_addOperand(m, &t_q));   // 12: out = probs @ V
 
     uint8_t bf = 0, bt = 1;
     int32_t i0 = 0, ia = -1;
@@ -89,7 +104,7 @@ int main(int argc, char** argv) {
     if (!f || fwrite(buf, 1, sz, f) != sz) { fprintf(stderr, "write %s failed\n", out_path); return 1; }
     fclose(f);
 
-    printf("Compiled %s: %zu bytes (H=%u, S=%u, D=%u)\n", out_path, sz, H, S, D);
+    printf("Compiled %s: %zu bytes (H=%u, Sq=%u, Sk=%u, D=%u)\n", out_path, sz, H, Sq, Sk, D);
     free(buf);
     NeuronCompilation_free(c);
     NeuronModel_free(m);

@@ -180,7 +180,7 @@ index cb04405..6685b10 100644
  
          void get_param_tensors(std::map<std::string, ggml_tensor*>& tensors, const std::string& prefix) override {
 diff --git a/src/model/vae/wan_vae.hpp b/src/model/vae/wan_vae.hpp
-index 035deae..d9ba113 100644
+index 035deae..a662dfb 100644
 --- a/src/model/vae/wan_vae.hpp
 +++ b/src/model/vae/wan_vae.hpp
 @@ -10,6 +10,9 @@
@@ -193,19 +193,21 @@ index 035deae..d9ba113 100644
  
  namespace WAN {
  
-@@ -1485,6 +1488,20 @@ namespace WAN {
+@@ -1485,6 +1488,22 @@ namespace WAN {
          sd::Tensor<float> _compute(const int n_threads,
                                     const sd::Tensor<float>& z,
                                     bool decode_graph) override {
 +#ifdef SD_MEDIATEK_NPU890
 +            MtkNpu890::Engine::instance().release_all();
 +            if (decode_graph && version == VERSION_QWEN_IMAGE_2_1 && MtkNpu890::Engine::instance().vae_enabled()) {
-+                const bool is_4d_512 = (z.dim() == 4 && z.shape()[0] == 32 && z.shape()[1] == 32 && z.shape()[2] == 64 && z.shape()[3] == 1);
-+                const bool is_5d_512 = (z.dim() == 5 && z.shape()[0] == 32 && z.shape()[1] == 32 && z.shape()[2] == 1 && z.shape()[3] == 64 && z.shape()[4] == 1);
-+                if (is_4d_512 || is_5d_512) {
-+                    sd::Tensor<float> out(is_4d_512 ? std::vector<int64_t>{512, 512, 4, 1}
-+                                                    : std::vector<int64_t>{512, 512, 1, 4, 1});
-+                    if (MtkNpu890::Engine::instance().decode_wan_vae_512(z.data(), out.data())) {
++                const bool is_4d = (z.dim() == 4 && z.shape()[2] == 64 && z.shape()[3] == 1 && z.shape()[0] >= 32 && z.shape()[1] >= 32);
++                const bool is_5d = (z.dim() == 5 && z.shape()[2] == 1 && z.shape()[3] == 64 && z.shape()[4] == 1 && z.shape()[0] >= 32 && z.shape()[1] >= 32);
++                if (is_4d || is_5d) {
++                    const int lw = (int)z.shape()[0];
++                    const int lh = (int)z.shape()[1];
++                    sd::Tensor<float> out(is_4d ? std::vector<int64_t>{lw * 16, lh * 16, 4, 1}
++                                                : std::vector<int64_t>{lw * 16, lh * 16, 1, 4, 1});
++                    if (MtkNpu890::Engine::instance().decode_wan_vae_tiled(z.data(), lw, lh, out.data())) {
 +                        return out;
 +                    }
 +                }
@@ -215,10 +217,20 @@ index 035deae..d9ba113 100644
              if (z.dim() == 4) {
                  input = z.unsqueeze(2);
 diff --git a/src/pipeline/image.cpp b/src/pipeline/image.cpp
-index 3ef5318..45bf168 100644
+index 3ef5318..dac6477 100644
 --- a/src/pipeline/image.cpp
 +++ b/src/pipeline/image.cpp
-@@ -441,8 +441,50 @@ namespace sd::pipeline {
+@@ -12,6 +12,9 @@
+ #include "runtime/denoiser.hpp"
+ #include "runtime/image_preprocess.h"
+ #include "upscaler.h"
++#ifdef SD_MEDIATEK_NPU890
++#include "model/diffusion/mtk_npu890_qwen21.hpp"
++#endif
+ 
+ namespace sd::pipeline {
+ 
+@@ -441,8 +444,61 @@ namespace sd::pipeline {
          sd->compute_ip_adapter_tokens(sd_img_gen_params->ip_adapter_image, sd_img_gen_params->ip_adapter_strength);
          int64_t prepare_start_ms         = ggml_time_ms();
          condition_params.zero_out_masked = false;
@@ -226,48 +238,171 @@ index 3ef5318..45bf168 100644
 -                                                                                       condition_params);
 +        SDCondition cond;
 +#ifdef SD_MEDIATEK_NPU890
-+        std::string cond_cache_file;
-+        const char* cond_cache_dir = getenv("SD_MTK_NPU_COND_CACHE");
-+        if (cond_cache_dir && cond_cache_dir[0] && latents->ref_images.empty() &&
-+            !request->use_uncond && !request->use_high_noise_uncond && !request->use_img_uncond) {
++        auto load_cond_cache = [](const char* cache_dir, const std::string& text, SDCondition& out_cond, std::string& out_path) -> bool {
++            if (!cache_dir || !cache_dir[0]) return false;
 +            uint64_t h = 14695981039346656037ULL;
-+            for (unsigned char c : request->prompt) { h ^= c; h *= 1099511628211ULL; }
++            for (unsigned char c : text) { h ^= c; h *= 1099511628211ULL; }
 +            char buf[512];
-+            snprintf(buf, sizeof(buf), "%s/q21_cond_%016llx.bin", cond_cache_dir, (unsigned long long)h);
-+            cond_cache_file = buf;
-+            if (FILE* fc = fopen(cond_cache_file.c_str(), "rb")) {
++            snprintf(buf, sizeof(buf), "%s/q21_cond_%016llx.bin", cache_dir, (unsigned long long)h);
++            out_path = buf;
++            if (FILE* fc = fopen(out_path.c_str(), "rb")) {
 +                uint32_t magic = 0, nd = 0;
++                bool ok = false;
 +                if (fread(&magic, 4, 1, fc) == 1 && magic == 0x31324351 && fread(&nd, 4, 1, fc) == 1 && nd > 0 && nd <= 8) {
 +                    std::vector<int64_t> sh(nd);
 +                    if (fread(sh.data(), sizeof(int64_t), nd, fc) == nd) {
 +                        sd::Tensor<float> ca(sh);
 +                        if (fread(ca.data(), sizeof(float), (size_t)ca.numel(), fc) == (size_t)ca.numel()) {
-+                            cond.c_crossattn = std::move(ca);
-+                            LOG_INFO("[MTK NPU 890] Prompt embedding cache HIT (%s) -> skipped Qwen3VL-8B!", cond_cache_file.c_str());
++                            out_cond.c_crossattn = std::move(ca);
++                            ok = true;
 +                        }
 +                    }
 +                }
 +                fclose(fc);
++                if (ok) return true;
 +            }
++            return false;
++        };
++        auto save_cond_cache = [](const std::string& path, const SDCondition& c) {
++            if (path.empty() || c.empty() || c.c_crossattn.empty()) return;
++            if (FILE* fc = fopen(path.c_str(), "wb")) {
++                uint32_t magic = 0x31324351;
++                uint32_t nd = (uint32_t)c.c_crossattn.dim();
++                fwrite(&magic, 4, 1, fc);
++                fwrite(&nd, 4, 1, fc);
++                fwrite(c.c_crossattn.shape().data(), sizeof(int64_t), nd, fc);
++                fwrite(c.c_crossattn.data(), sizeof(float), (size_t)c.c_crossattn.numel(), fc);
++                fclose(fc);
++            }
++        };
++        std::string cond_cache_file;
++        const char* cond_cache_dir = getenv("SD_MTK_NPU_COND_CACHE");
++        if (latents->ref_images.empty() && load_cond_cache(cond_cache_dir, request->prompt, cond, cond_cache_file)) {
++            LOG_INFO("[MTK NPU 890] Prompt embedding cache HIT (%s) -> skipped Qwen3VL-8B!", cond_cache_file.c_str());
++            fprintf(stderr, "[NPU_UI] STAGE llm_cache_hit\n"); fflush(stderr);
++        } else {
++            fprintf(stderr, "[NPU_UI] STAGE llm_start\n"); fflush(stderr);
 +        }
 +        if (cond.empty())
 +#endif
 +        {
 +            cond = sd->cond_stage_model->get_learned_condition(sd->n_threads, condition_params);
 +#ifdef SD_MEDIATEK_NPU890
-+            if (!cond.empty() && !cond.c_crossattn.empty() && !cond_cache_file.empty()) {
-+                if (FILE* fc = fopen(cond_cache_file.c_str(), "wb")) {
-+                    uint32_t magic = 0x31324351;
-+                    uint32_t nd = (uint32_t)cond.c_crossattn.dim();
-+                    fwrite(&magic, 4, 1, fc);
-+                    fwrite(&nd, 4, 1, fc);
-+                    fwrite(cond.c_crossattn.shape().data(), sizeof(int64_t), nd, fc);
-+                    fwrite(cond.c_crossattn.data(), sizeof(float), (size_t)cond.c_crossattn.numel(), fc);
-+                    fclose(fc);
-+                }
-+            }
++            if (latents->ref_images.empty()) save_cond_cache(cond_cache_file, cond);
 +#endif
 +        }
          if (cond.empty()) {
              LOG_ERROR("failed to encode prompt");
              return std::nullopt;
+@@ -480,8 +536,19 @@ namespace sd::pipeline {
+                     // LLaDA-Image CFG keeps the source latent but drops its SigVQ features.
+                     condition_params.ref_images = nullptr;
+                 }
+-                uncond = sd->cond_stage_model->get_learned_condition(sd->n_threads,
+-                                                                     condition_params);
++#ifdef SD_MEDIATEK_NPU890
++                std::string uncond_cache_file;
++                if (latents->ref_images.empty() && load_cond_cache(cond_cache_dir, std::string("NEG::") + request->negative_prompt, uncond, uncond_cache_file)) {
++                    LOG_INFO("[MTK NPU 890] Uncond embedding cache HIT -> skipped Qwen3VL-8B!");
++                } else
++#endif
++                {
++                    uncond = sd->cond_stage_model->get_learned_condition(sd->n_threads,
++                                                                         condition_params);
++#ifdef SD_MEDIATEK_NPU890
++                    if (latents->ref_images.empty()) save_cond_cache(uncond_cache_file, uncond);
++#endif
++                }
+                 if (uncond.empty()) {
+                     LOG_ERROR("failed to encode negative prompt");
+                     return std::nullopt;
+@@ -523,6 +590,9 @@ namespace sd::pipeline {
+ 
+         int64_t t1 = ggml_time_ms();
+         LOG_INFO("get_learned_condition completed, taking %.2fs", (t1 - prepare_start_ms) * 1.0f / 1000);
++#ifdef SD_MEDIATEK_NPU890
++        fprintf(stderr, "[NPU_UI] STAGE llm_done sec=%.2f\n", (t1 - prepare_start_ms) * 1.0f / 1000.0f); fflush(stderr);
++#endif
+ 
+         ImageGenerationEmbeds embeds;
+         embeds.img_uncond = std::move(img_uncond);
+@@ -865,6 +935,12 @@ namespace sd::pipeline {
+             sd->sampler_rng->manual_seed(cur_seed);
+             sd::Tensor<float> noise = sd::randn_like<float>(latents.init_latent, sd->rng);
+ 
++#ifdef SD_MEDIATEK_NPU890
++            {
++                const int passes_per_step = (request.use_uncond ? 2 : 1) + (request.use_img_uncond ? 1 : 0);
++                MtkNpu890::Engine::instance().set_ui_plan(plan.sample_steps, passes_per_step);
++            }
++#endif
+             sd::Tensor<float> x_0 = sd->sample(sd->diffusion_model,
+                                                true,
+                                                latents.init_latent,
+diff --git a/src/runtime/denoiser.hpp b/src/runtime/denoiser.hpp
+index 416859e..77bbe33 100644
+--- a/src/runtime/denoiser.hpp
++++ b/src/runtime/denoiser.hpp
+@@ -728,9 +728,11 @@ inline float flux_time_shift(float mu, float sigma, float t) {
+ 
+ // https://github.com/black-forest-labs/flux/blob/main/src/flux/sampling.py#L289
+ struct FluxScheduler : SigmaScheduler {
+-    int image_seq_len = 0;
+-    float base_shift  = 0.5f;
+-    float max_shift   = 1.15f;
++    int image_seq_len      = 0;
++    float base_shift       = 0.5f;
++    float max_shift        = 1.15f;
++    float max_shift_anchor = 4096.0f;
++    float shift_terminal   = 0.0f;
+ 
+     explicit FluxScheduler(int image_seq_len, const char* extra_sample_args = nullptr)
+         : image_seq_len(image_seq_len) {
+@@ -753,7 +755,6 @@ struct FluxScheduler : SigmaScheduler {
+ 
+     float compute_mu() const {
+         constexpr float base_shift_anchor = 256.0f;
+-        constexpr float max_shift_anchor  = 4096.0f;
+         float m                           = (max_shift - base_shift) / (max_shift_anchor - base_shift_anchor);
+         float b                           = base_shift - m * base_shift_anchor;
+         return static_cast<float>(image_seq_len) * m + b;
+@@ -780,6 +781,14 @@ struct FluxScheduler : SigmaScheduler {
+             }
+         }
+ 
++        if (shift_terminal > 0.0f && n > 0) {
++            float one_minus_last = 1.0f - sigmas[n - 1];
++            float scale_factor   = one_minus_last / (1.0f - shift_terminal);
++            for (uint32_t i = 0; i < n; ++i) {
++                sigmas[i] = 1.0f - (1.0f - sigmas[i]) / scale_factor;
++            }
++        }
++
+         sigmas[n] = 0.0f;
+         return sigmas;
+     }
+@@ -1178,7 +1187,23 @@ struct Denoiser {
+             }
+             case FLUX_SCHEDULER: {
+                 LOG_INFO("get_sigmas with Flux scheduler");
+-                scheduler = std::make_shared<FluxScheduler>(image_seq_len, extra_sample_args);
++                auto fs = std::make_shared<FluxScheduler>(image_seq_len, extra_sample_args);
++#ifdef SD_MEDIATEK_NPU890
++                if (version == VERSION_QWEN_IMAGE_2_1) {
++                    // Official Qwen/Qwen-Image-2.1 scheduler_config.json:
++                    // base_image_seq_len=256, max_image_seq_len=8192, base_shift=0.5, max_shift=0.9
++                    fs->base_shift       = 0.5f;
++                    fs->max_shift        = 0.9f;
++                    fs->max_shift_anchor = 8192.0f;
++                    const char* st_env   = getenv("SD_MTK_NPU_SHIFT_TERMINAL");
++                    if (st_env && st_env[0]) {
++                        fs->shift_terminal = (float)atof(st_env);
++                    }
++                    LOG_INFO("[MTK NPU 890] Qwen-Image-2.1 exact sigma schedule: seq=%d, mu=%.4f (exp=%.3f), shift_terminal=%.3f",
++                             image_seq_len, fs->compute_mu(), expf(fs->compute_mu()), fs->shift_terminal);
++                }
++#endif
++                scheduler = fs;
+                 break;
+             }
+             default:

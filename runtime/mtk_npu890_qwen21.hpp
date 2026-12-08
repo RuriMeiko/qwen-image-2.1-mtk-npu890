@@ -270,9 +270,16 @@ public:
     bool attn_enabled(int S) {
         init_once();
         if (!is_enabled || attn_dir.empty()) return false;
-        if (S <= 1152 && has_attn_1152) return true;
-        if (S <= 1536 && has_attn_1536) return true;
-        return false;
+        return pick_attn_tier(S) >= 0;
+    }
+
+    void set_ui_plan(int steps, int passes_per_step) {
+        ui_steps = steps > 0 ? steps : 1;
+        ui_passes_per_step = passes_per_step > 0 ? passes_per_step : 1;
+        ui_total_passes = ui_steps * ui_passes_per_step;
+        ui_pass = 0;
+        fprintf(stderr, "[NPU_UI] STEP_INIT steps=%d passes=%d\n", ui_steps, ui_total_passes);
+        fflush(stderr);
     }
 
     bool vae_enabled() {
@@ -305,7 +312,7 @@ public:
         if (!is_enabled) return;
         int freed = 0;
         for (int i = 0; i < 32 * 4; ++i) free_slot(slots[i], freed);
-        for (int a = 0; a < 2; ++a) free_slot(attn_slots[a], freed);
+        for (int a = 0; a < 5; ++a) free_slot(attn_tiers[a].slot, freed);
         cur_stream_layer = -1;
         prefetched_layer = -1;
         std::vector<int8_t>().swap(in_i8);
@@ -313,12 +320,14 @@ public:
         std::vector<int16_t>().swap(out_i16);
         std::vector<float>().swap(row_alphas);
         std::vector<uint16_t>().swap(attn_q);
+        std::vector<uint16_t>().swap(attn_qt);
         std::vector<uint16_t>().swap(attn_k);
         std::vector<uint16_t>().swap(attn_v);
         std::vector<uint16_t>().swap(attn_o);
         std::vector<uint16_t>().swap(attn_m);
         cached_mask_S = -1;
         cached_mask_smax = -1;
+        cached_mask_hash = 0;
         if (freed > 0) {
             fprintf(stderr, "[MTK NPU 890] Released %d DLA slots (Linear=%.2fs, Attn=%.2fs, load_wait=%.2fs, NEON=%.2fs, calls=%llu)\n",
                     freed, total_npu_ms / 1000.0, total_attn_ms / 1000.0, total_load_ms / 1000.0,
@@ -444,14 +453,28 @@ public:
             }
         }
 
+        if (ith == 0 && K == 0 && (L == 0 || (L & 1) == 1 || L == 31)) {
+            int cur_step = (ui_pass / (ui_passes_per_step > 0 ? ui_passes_per_step : 1)) + 1;
+            if (ui_steps > 0 && cur_step > ui_steps) cur_step = ui_steps;
+            fprintf(stderr, "[NPU_UI] LAYER pass=%d/%d step=%d/%d layer=%d/32\n",
+                    ui_pass + 1, ui_total_passes, cur_step, ui_steps, L + 1);
+            fflush(stderr);
+        }
+
         if (ith == 0 && L == 31 && K == 3) {
+            ui_pass++;
+            int done_step = ui_pass / (ui_passes_per_step > 0 ? ui_passes_per_step : 1);
+            fprintf(stderr, "[NPU_UI] STEP_DONE pass=%d/%d step=%d/%d\n",
+                    ui_pass, ui_total_passes, done_step, ui_steps);
             fprintf(stderr, "[MTK NPU 890] Step done (32L): Linear=%.2fs, Attn=%.2fs, load_wait=%.2fs, NEON=%.2fs, calls=%llu\n",
                     total_npu_ms / 1000.0, total_attn_ms / 1000.0, total_load_ms / 1000.0,
                     total_neon_ms / 1000.0, (unsigned long long)total_calls);
+            fflush(stderr);
         }
     }
 
-    // Multi-threaded Fused QKV-split + QK-RMSNorm + 3D RoPE + FP16 Multi-Head Self-Attention on NPU 890!
+    // Multi-threaded Fused QKV-split + QK-RMSNorm + 3D RoPE + Head-Batched FP16 Self-Attention on NPU 890!
+    // Supports 512px (S=1152/1536, H=32), 768px (S=2560, H=8x4), 768x1024 (S=3328, H=4x8), and 1K 1024x1024 (S=4352, H=4x8)!
     void run_qkv_rope_attn_mt(struct ggml_tensor* dst,
                               const struct ggml_tensor* qkv,
                               const struct ggml_tensor* norm_q_w,
@@ -461,28 +484,42 @@ public:
                               int ith, int nth) {
         constexpr int H = 32, D = 128, Dh = 64, HID = 4096;
         const int S = (int)qkv->ne[1];
-        const int idx = (S <= 1152 && has_attn_1152) ? 0 : 1;
-        const int S_MAX = (idx == 0) ? 1152 : 1536;
-        const size_t qkv_elems = (size_t)H * S_MAX * D;
-        const size_t mk_elems  = (size_t)S_MAX * S_MAX;
+        const int idx = pick_attn_tier(S);
+        if (idx < 0) { fprintf(stderr, "[MTK NPU 890] FATAL: no attn DLA for S=%d\n", S); abort(); }
+        AttnTier& tier = attn_tiers[idx];
+        const int S_MAX = tier.s_max;
+        const int SQ    = tier.s_q;
+        const int HB    = tier.h_batch;
+        const size_t q_tile_elems = (size_t)HB * SQ * D;
+        const size_t kv_elems     = (size_t)HB * S_MAX * D;
+        const size_t mk_rows      = (size_t)(((S_MAX + SQ - 1) / SQ) * SQ);
+        const size_t mk_elems     = mk_rows * S_MAX;
+        const size_t mk_tile_elems = (size_t)SQ * S_MAX;
 
         double t0 = (ith == 0) ? now_ms() : 0.0;
         if (ith == 0) {
-            if (!attn_slots[idx].loaded) {
+            if (!tier.slot.loaded) {
                 char path[512];
-                snprintf(path, sizeof(path), "%s/attn_%d.dla", attn_dir.c_str(), S_MAX);
+                snprintf(path, sizeof(path), "%s/%s", attn_dir.c_str(), tier.filename);
                 double tl0 = now_ms();
-                load_arbitrary_dla(path, attn_slots[idx]);
+                load_arbitrary_dla(path, tier.slot);
                 total_load_ms += (now_ms() - tl0);
                 t0 = now_ms();
             }
-            if (attn_q.size() < qkv_elems) attn_q.resize(qkv_elems);
-            if (attn_k.size() < qkv_elems) attn_k.resize(qkv_elems);
-            if (attn_v.size() < qkv_elems) attn_v.resize(qkv_elems);
-            if (attn_o.size() < qkv_elems) attn_o.resize(qkv_elems);
-            if (attn_m.size() < mk_elems)  attn_m.resize(mk_elems);
+            if (attn_q.size() < kv_elems)      attn_q.resize(kv_elems);
+            if (attn_k.size() < kv_elems)      attn_k.resize(kv_elems);
+            if (attn_v.size() < kv_elems)      attn_v.resize(kv_elems);
+            if (attn_o.size() < q_tile_elems)  attn_o.resize(q_tile_elems);
+            if (attn_qt.size() < q_tile_elems) attn_qt.resize(q_tile_elems);
+            if (attn_m.size() < mk_elems)      attn_m.resize(mk_elems);
 
-            if (cached_mask_S != S || cached_mask_smax != S_MAX) {
+            uint64_t sh = 14695981039346656037ULL;
+            for (const auto& seg : tag->segs) {
+                sh = (sh ^ (uint64_t)seg.start) * 1099511628211ULL;
+                sh = (sh ^ (uint64_t)seg.end) * 1099511628211ULL;
+                sh = (sh ^ (uint64_t)(seg.causal ? 1 : 0)) * 1099511628211ULL;
+            }
+            if (cached_mask_S != S || cached_mask_smax != S_MAX || cached_mask_hash != sh) {
                 const uint16_t neg_inf = f32_to_f16_scalar(-10000.0f);
                 const uint16_t zero16  = f32_to_f16_scalar(0.0f);
                 for (size_t i = 0; i < mk_elems; ++i) attn_m[i] = neg_inf;
@@ -493,9 +530,13 @@ public:
                         for (int64_t c = 0; c < c_end; ++c) row[c] = zero16;
                     }
                 }
-                for (int r = S; r < S_MAX; ++r) attn_m[(size_t)r * S_MAX + r] = zero16;
+                for (size_t r = (size_t)S; r < mk_rows; ++r) {
+                    size_t diag = (r < (size_t)S_MAX) ? r : (size_t)(S_MAX - 1);
+                    attn_m[r * S_MAX + diag] = zero16;
+                }
                 cached_mask_S = S;
                 cached_mask_smax = S_MAX;
+                cached_mask_hash = sh;
             }
 
             if (norm_q_w->type == GGML_TYPE_F32) memcpy(attn_wq, norm_q_w->data, D * sizeof(float));
@@ -510,114 +551,270 @@ public:
         const uint8_t* qkv_b = (const uint8_t*)qkv->data;
         const size_t qkv_nb1 = qkv->nb[1];
         const float* pe_f    = (const float*)pe->data;
+        uint8_t* dst_b       = (uint8_t*)dst->data;
         const int s0 = (S * ith) / nth;
         const int s1 = (S * (ith + 1)) / nth;
 
-        for (int s = s0; s < s1; ++s) {
-            const float* row   = (const float*)(qkv_b + (size_t)s * qkv_nb1);
-            const float* q_row = row;
-            const float* k_row = row + HID;
-            const float* v_row = row + 2 * HID;
-            const float* pe_s  = pe_f + (size_t)s * Dh * 4;
+        double batch_npu_ms = 0.0;
+        for (int hb = 0; hb < H; hb += HB) {
+            for (int s = s0; s < s1; ++s) {
+                const float* row   = (const float*)(qkv_b + (size_t)s * qkv_nb1);
+                const float* q_row = row;
+                const float* k_row = row + HID;
+                const float* v_row = row + 2 * HID;
+                const float* pe_s  = pe_f + (size_t)s * Dh * 4;
 
-            for (int h = 0; h < H; ++h) {
-                const float* qh = q_row + h * D;
-                const float* kh = k_row + h * D;
-                const float* vh = v_row + h * D;
-                uint16_t* qd = attn_q.data() + ((size_t)h * S_MAX + s) * D;
-                uint16_t* kd = attn_k.data() + ((size_t)h * S_MAX + s) * D;
-                uint16_t* vd = attn_v.data() + ((size_t)h * S_MAX + s) * D;
+                for (int hl = 0; hl < HB; ++hl) {
+                    const int h = hb + hl;
+                    const float* qh = q_row + h * D;
+                    const float* kh = k_row + h * D;
+                    const float* vh = v_row + h * D;
+                    uint16_t* qd = attn_q.data() + ((size_t)hl * S_MAX + s) * D;
+                    uint16_t* kd = attn_k.data() + ((size_t)hl * S_MAX + s) * D;
+                    uint16_t* vd = attn_v.data() + ((size_t)hl * S_MAX + s) * D;
 
-                float sq = 0.0f, sk = 0.0f;
+                    float sq = 0.0f, sk = 0.0f;
 #if defined(__ARM_NEON) || defined(__aarch64__)
-                float32x4_t aq0 = vdupq_n_f32(0.0f), aq1 = vdupq_n_f32(0.0f);
-                float32x4_t ak0 = vdupq_n_f32(0.0f), ak1 = vdupq_n_f32(0.0f);
-                for (int d = 0; d < D; d += 8) {
-                    float32x4_t q0 = vld1q_f32(qh + d), q1 = vld1q_f32(qh + d + 4);
-                    float32x4_t k0 = vld1q_f32(kh + d), k1 = vld1q_f32(kh + d + 4);
-                    aq0 = vfmaq_f32(aq0, q0, q0); aq1 = vfmaq_f32(aq1, q1, q1);
-                    ak0 = vfmaq_f32(ak0, k0, k0); ak1 = vfmaq_f32(ak1, k1, k1);
-                }
-                sq = vaddvq_f32(vaddq_f32(aq0, aq1));
-                sk = vaddvq_f32(vaddq_f32(ak0, ak1));
+                    float32x4_t aq0 = vdupq_n_f32(0.0f), aq1 = vdupq_n_f32(0.0f);
+                    float32x4_t ak0 = vdupq_n_f32(0.0f), ak1 = vdupq_n_f32(0.0f);
+                    for (int d = 0; d < D; d += 8) {
+                        float32x4_t q0 = vld1q_f32(qh + d), q1 = vld1q_f32(qh + d + 4);
+                        float32x4_t k0 = vld1q_f32(kh + d), k1 = vld1q_f32(kh + d + 4);
+                        aq0 = vfmaq_f32(aq0, q0, q0); aq1 = vfmaq_f32(aq1, q1, q1);
+                        ak0 = vfmaq_f32(ak0, k0, k0); ak1 = vfmaq_f32(ak1, k1, k1);
+                    }
+                    sq = vaddvq_f32(vaddq_f32(aq0, aq1));
+                    sk = vaddvq_f32(vaddq_f32(ak0, ak1));
 #else
-                for (int d = 0; d < D; ++d) { sq += qh[d] * qh[d]; sk += kh[d] * kh[d]; }
+                    for (int d = 0; d < D; ++d) { sq += qh[d] * qh[d]; sk += kh[d] * kh[d]; }
 #endif
-                const float iq = 1.0f / sqrtf(sq * (1.0f / D) + 1e-6f);
-                const float ik = 1.0f / sqrtf(sk * (1.0f / D) + 1e-6f);
+                    const float iq = 1.0f / sqrtf(sq * (1.0f / D) + 1e-6f);
+                    const float ik = 1.0f / sqrtf(sk * (1.0f / D) + 1e-6f);
 
-                for (int j = 0; j < Dh; ++j) {
-                    const float c  = pe_s[4 * j];
-                    const float ns = pe_s[4 * j + 1];
-                    const float sn = pe_s[4 * j + 2];
-                    const float c2 = pe_s[4 * j + 3];
+                    for (int j = 0; j < Dh; ++j) {
+                        const float c  = pe_s[4 * j];
+                        const float ns = pe_s[4 * j + 1];
+                        const float sn = pe_s[4 * j + 2];
+                        const float c2 = pe_s[4 * j + 3];
 
-                    const float q0 = qh[2 * j]     * iq * attn_wq[2 * j];
-                    const float q1 = qh[2 * j + 1] * iq * attn_wq[2 * j + 1];
-                    qd[2 * j]     = f32_to_f16_scalar(q0 * c  + q1 * ns);
-                    qd[2 * j + 1] = f32_to_f16_scalar(q0 * sn + q1 * c2);
+                        const float q0 = qh[2 * j]     * iq * attn_wq[2 * j];
+                        const float q1 = qh[2 * j + 1] * iq * attn_wq[2 * j + 1];
+                        qd[2 * j]     = f32_to_f16_scalar(q0 * c  + q1 * ns);
+                        qd[2 * j + 1] = f32_to_f16_scalar(q0 * sn + q1 * c2);
 
-                    const float k0 = kh[2 * j]     * ik * attn_wk[2 * j];
-                    const float k1 = kh[2 * j + 1] * ik * attn_wk[2 * j + 1];
-                    kd[2 * j]     = f32_to_f16_scalar(k0 * c  + k1 * ns);
-                    kd[2 * j + 1] = f32_to_f16_scalar(k0 * sn + k1 * c2);
+                        const float k0 = kh[2 * j]     * ik * attn_wk[2 * j];
+                        const float k1 = kh[2 * j + 1] * ik * attn_wk[2 * j + 1];
+                        kd[2 * j]     = f32_to_f16_scalar(k0 * c  + k1 * ns);
+                        kd[2 * j + 1] = f32_to_f16_scalar(k0 * sn + k1 * c2);
+                    }
+                    f32_to_f16_neon(vh, vd, D);
                 }
-                f32_to_f16_neon(vh, vd, D);
             }
-        }
-        if (ith == 0 && S < S_MAX) {
-            for (int h = 0; h < H; ++h) {
-                size_t off = ((size_t)h * S_MAX + S) * D;
-                size_t pad = (size_t)(S_MAX - S) * D * 2;
-                memset(attn_q.data() + off, 0, pad);
-                memset(attn_k.data() + off, 0, pad);
-                memset(attn_v.data() + off, 0, pad);
+            if (ith == 0 && S < S_MAX) {
+                for (int hl = 0; hl < HB; ++hl) {
+                    size_t off = ((size_t)hl * S_MAX + S) * D;
+                    size_t pad = (size_t)(S_MAX - S) * D * 2;
+                    memset(attn_q.data() + off, 0, pad);
+                    memset(attn_k.data() + off, 0, pad);
+                    memset(attn_v.data() + off, 0, pad);
+                }
             }
-        }
-        attn_bar.wait(nth);
+            attn_bar.wait(nth);
 
-        double t1 = 0.0, t2 = 0.0;
+            if (SQ == S_MAX) {
+                if (ith == 0) {
+                    double t1 = now_ms();
+                    NeuronExecution* ex = tier.slot.exec;
+                    int err = fn_exec_set_in(ex, 0, nullptr, attn_q.data(), kv_elems * 2);
+                    if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, attn_k.data(), kv_elems * 2);
+                    if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, attn_v.data(), kv_elems * 2);
+                    if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data(), mk_tile_elems * 2);
+                    if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, attn_o.data(), q_tile_elems * 2);
+                    if (err == 0) err = fn_exec_compute(ex);
+                    if (err != 0) { fprintf(stderr, "[MTK NPU 890] ERROR: Attn NPU compute failed (S_MAX=%d, HB=%d) err=%d\n", S_MAX, HB, err); abort(); }
+                    batch_npu_ms += (now_ms() - t1);
+                }
+                attn_bar.wait(nth);
+
+                for (int s = s0; s < s1; ++s) {
+                    float* row_out = (float*)(dst_b + (size_t)s * dst->nb[1]);
+                    for (int hl = 0; hl < HB; ++hl) {
+                        const int h = hb + hl;
+                        f16_to_f32_neon(attn_o.data() + ((size_t)hl * S_MAX + s) * D, row_out + h * D, D);
+                    }
+                }
+                attn_bar.wait(nth);
+            } else {
+                // L1-SRAM Q-Tiled Flash-Style Exact Attention (5.04x faster at 1K!)
+                for (int qs = 0; qs < S; qs += SQ) {
+                    const int nq = (qs + SQ <= S) ? SQ : (S - qs);
+                    if (ith == 0) {
+                        for (int hl = 0; hl < HB; ++hl) {
+                            uint16_t* dst_qt = attn_qt.data() + (size_t)hl * SQ * D;
+                            const uint16_t* src_qt = attn_q.data() + ((size_t)hl * S_MAX + qs) * D;
+                            memcpy(dst_qt, src_qt, (size_t)nq * D * 2);
+                            if (nq < SQ) memset(dst_qt + (size_t)nq * D, 0, (size_t)(SQ - nq) * D * 2);
+                        }
+                        double t1 = now_ms();
+                        NeuronExecution* ex = tier.slot.exec;
+                        int err = fn_exec_set_in(ex, 0, nullptr, attn_qt.data(), q_tile_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, attn_k.data(), kv_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, attn_v.data(), kv_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data() + (size_t)qs * S_MAX, mk_tile_elems * 2);
+                        if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, attn_o.data(), q_tile_elems * 2);
+                        if (err == 0) err = fn_exec_compute(ex);
+                        if (err != 0) { fprintf(stderr, "[MTK NPU 890] ERROR: Q-Tiled Attn NPU failed (Sq=%d, Sk=%d, HB=%d) err=%d\n", SQ, S_MAX, HB, err); abort(); }
+                        batch_npu_ms += (now_ms() - t1);
+                    }
+                    attn_bar.wait(nth);
+
+                    const int q0 = (nq * ith) / nth;
+                    const int q1 = (nq * (ith + 1)) / nth;
+                    for (int q = q0; q < q1; ++q) {
+                        float* row_out = (float*)(dst_b + (size_t)(qs + q) * dst->nb[1]);
+                        for (int hl = 0; hl < HB; ++hl) {
+                            const int h = hb + hl;
+                            f16_to_f32_neon(attn_o.data() + ((size_t)hl * SQ + q) * D, row_out + h * D, D);
+                        }
+                    }
+                    attn_bar.wait(nth);
+                }
+            }
+        }
+
         if (ith == 0) {
-            t1 = now_ms();
-            NeuronExecution* ex = attn_slots[idx].exec;
-            int err = fn_exec_set_in(ex, 0, nullptr, attn_q.data(), qkv_elems * 2);
-            if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, attn_k.data(), qkv_elems * 2);
-            if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, attn_v.data(), qkv_elems * 2);
-            if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data(), mk_elems * 2);
-            if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, attn_o.data(), qkv_elems * 2);
-            if (err == 0) err = fn_exec_compute(ex);
-            if (err != 0) { fprintf(stderr, "[MTK NPU 890] ERROR: Attn NPU compute failed err=%d\n", err); abort(); }
-            t2 = now_ms();
-        }
-        attn_bar.wait(nth);
-
-        uint8_t* dst_b = (uint8_t*)dst->data;
-        for (int s = s0; s < s1; ++s) {
-            float* row_out = (float*)(dst_b + (size_t)s * dst->nb[1]);
-            for (int h = 0; h < H; ++h) {
-                f16_to_f32_neon(attn_o.data() + ((size_t)h * S_MAX + s) * D, row_out + h * D, D);
-            }
-        }
-        attn_bar.wait(nth);
-
-        if (ith == 0) {
-            double t3 = now_ms();
-            total_neon_ms += (t1 - t0) + (t3 - t2);
-            total_attn_ms += (t2 - t1);
+            double tot_ms = now_ms() - t0;
+            total_attn_ms += batch_npu_ms;
+            total_neon_ms += (tot_ms - batch_npu_ms);
         }
     }
 
-    // Full 6-stage FP16 WanVAE 512x512 Decoder on NPU 890 with Async Background Stage Prefetch!
-    bool decode_wan_vae_512(const float* z_nchw, float* out_nchw) {
+    // Full 6-stage FP16 WanVAE Decoder on NPU 890 — Seamless Multi-Resolution Tiled (512, 768, 1K+)!
+    bool decode_wan_vae_tiled(const float* z_chw, int lw, int lh, float* out_chw) {
         release_all();
         if (!vae_enabled()) return false;
+        if (lw < 32 || lh < 32) return false;
 
         std::lock_guard<std::mutex> lk(mu);
+        double t_all = now_ms();
+
+        if (lw == 32 && lh == 32) {
+            fprintf(stderr, "[NPU_UI] VAE_START tiles=1\n"); fflush(stderr);
+            double ld = 0.0, rn = 0.0;
+            bool ok = decode_wan_vae_512_tile_locked(z_chw, out_chw, 0, 1, ld, rn);
+            if (ok) {
+                fprintf(stderr, "[MTK NPU 890] WanVAE 512x512 NPU decode done: %.2fs (load_wait=%.2fs, NPU=%.2fs)\n",
+                        (now_ms() - t_all) / 1000.0, ld / 1000.0, rn / 1000.0);
+            }
+            return ok;
+        }
+
+        auto make_starts = [](int n) {
+            std::vector<int> st;
+            for (int p = 0; p + 32 < n; p += 16) st.push_back(p);
+            if (st.empty() || st.back() != n - 32) st.push_back(n - 32);
+            return st;
+        };
+        std::vector<int> xs = make_starts(lw);
+        std::vector<int> ys = make_starts(lh);
+        const int total_tiles = (int)(xs.size() * ys.size());
+        const int W = lw * 16, H = lh * 16;
+        const size_t plane_full = (size_t)W * H;
+
+        fprintf(stderr, "[NPU_UI] VAE_START tiles=%d\n", total_tiles); fflush(stderr);
+        std::vector<float> acc(4 * plane_full, 0.0f);
+        std::vector<float> wsum(plane_full, 0.0f);
+        std::vector<float> z_tile(64 * 32 * 32);
+        std::vector<float> o_tile(4 * 512 * 512);
+
+        double tot_ld = 0.0, tot_rn = 0.0;
+        int tile_idx = 0;
+        constexpr float PI_F = 3.14159265358979323846f;
+
+        for (int ty : ys) {
+            float wy[512];
+            for (int v = 0; v < 512; ++v) {
+                float w = 1.0f;
+                if (ty > 0) {
+                    if (v <= 16) w = 0.0f;
+                    else if (v < 240) w *= 0.5f - 0.5f * cosf(PI_F * (float)(v - 16) / 224.0f);
+                }
+                if (ty + 32 < lh) {
+                    if (v >= 496) w = 0.0f;
+                    else if (v > 272) w *= 0.5f - 0.5f * cosf(PI_F * (float)(496 - v) / 224.0f);
+                }
+                wy[v] = w;
+            }
+            for (int tx : xs) {
+                float wx[512];
+                for (int u = 0; u < 512; ++u) {
+                    float w = 1.0f;
+                    if (tx > 0) {
+                        if (u <= 16) w = 0.0f;
+                        else if (u < 240) w *= 0.5f - 0.5f * cosf(PI_F * (float)(u - 16) / 224.0f);
+                    }
+                    if (tx + 32 < lw) {
+                        if (u >= 496) w = 0.0f;
+                        else if (u > 272) w *= 0.5f - 0.5f * cosf(PI_F * (float)(496 - u) / 224.0f);
+                    }
+                    wx[u] = w;
+                }
+
+                // Crop 32x32 latent tile
+                for (int c = 0; c < 64; ++c) {
+                    const float* src_c = z_chw + (size_t)c * lh * lw;
+                    float* dst_c = z_tile.data() + (size_t)c * 1024;
+                    for (int y = 0; y < 32; ++y) {
+                        memcpy(dst_c + (size_t)y * 32, src_c + (size_t)(ty + y) * lw + tx, 32 * sizeof(float));
+                    }
+                }
+
+                if (!decode_wan_vae_512_tile_locked(z_tile.data(), o_tile.data(), tile_idx, total_tiles, tot_ld, tot_rn)) {
+                    return false;
+                }
+                tile_idx++;
+
+                const int ox = tx * 16, oy = ty * 16;
+                for (int v = 0; v < 512; ++v) {
+                    const float fv = wy[v];
+                    if (fv <= 0.0f) continue;
+                    const size_t dst_row = (size_t)(oy + v) * W + ox;
+                    const size_t src_row = (size_t)v * 512;
+                    for (int u = 0; u < 512; ++u) {
+                        const float w = fv * wx[u];
+                        if (w <= 0.0f) continue;
+                        wsum[dst_row + u] += w;
+                        for (int c = 0; c < 4; ++c) {
+                            acc[(size_t)c * plane_full + dst_row + u] += w * o_tile[(size_t)c * (512 * 512) + src_row + u];
+                        }
+                    }
+                }
+            }
+        }
+
+        for (size_t px = 0; px < plane_full; ++px) {
+            const float inv = (wsum[px] > 1e-8f) ? (1.0f / wsum[px]) : 0.0f;
+            for (int c = 0; c < 4; ++c) {
+                out_chw[(size_t)c * plane_full + px] = acc[(size_t)c * plane_full + px] * inv;
+            }
+        }
+        fprintf(stderr, "[MTK NPU 890] WanVAE %dx%d Tiled (%d tiles) NPU decode done: %.2fs (load_wait=%.2fs, NPU=%.2fs)\n",
+                W, H, total_tiles, (now_ms() - t_all) / 1000.0, tot_ld / 1000.0, tot_rn / 1000.0);
+        fflush(stderr);
+        return true;
+    }
+
+    bool decode_wan_vae_512(const float* z_nchw, float* out_nchw) {
+        return decode_wan_vae_tiled(z_nchw, 32, 32, out_nchw);
+    }
+
+private:
+    bool decode_wan_vae_512_tile_locked(const float* z_nchw, float* out_nchw, int tile_idx, int total_tiles,
+                                        double& tot_load, double& tot_run) {
         static const char* stages[6] = {"s0a", "s0b", "s1", "s2", "s3", "s4"};
         static const size_t in_el[6]  = {32*32*64, 32*32*1152, 64*64*1152, 128*128*1152, 256*256*576, 512*512*288};
         static const size_t out_el[6] = {32*32*1152, 64*64*1152, 128*128*1152, 256*256*576, 512*512*288, 512*512*4};
 
-        double t_all = now_ms();
         std::vector<uint16_t> cur(in_el[0]);
         for (int y = 0; y < 32; ++y) {
             for (int x = 0; x < 32; ++x) {
@@ -627,9 +824,6 @@ public:
         }
 
         OpSlot stage_slots[6];
-        double tot_load = 0.0, tot_run = 0.0;
-
-        // Load s0a first
         {
             char path[512];
             snprintf(path, sizeof(path), "%s/vae_%s.dla", vae_dir.c_str(), stages[0]);
@@ -639,7 +833,8 @@ public:
         }
 
         for (int s = 0; s < 6; ++s) {
-            // Prefetch stage s+1 in background WHILE NPU runs stage s!
+            fprintf(stderr, "[NPU_UI] VAE_PROGRESS tile=%d/%d stage=%d/6\n", tile_idx + 1, total_tiles, s + 1);
+            fflush(stderr);
             std::thread pref;
             if (s + 1 < 6) {
                 pref = std::thread([this, &stage_slots, s]() {
@@ -681,12 +876,15 @@ public:
             out_nchw[2 * plane + px] = f16_to_f32_scalar(src_px[2]);
             out_nchw[3 * plane + px] = f16_to_f32_scalar(src_px[3]);
         }
-        fprintf(stderr, "[MTK NPU 890] WanVAE 512x512 NPU decode done: %.2fs (load_wait=%.2fs, NPU=%.2fs)\n",
-                (now_ms() - t_all) / 1000.0, tot_load / 1000.0, tot_run / 1000.0);
         return true;
     }
 
-private:
+    int pick_attn_tier(int S) const {
+        for (int i = 0; i < 5; ++i) {
+            if (attn_tiers[i].available && S <= attn_tiers[i].s_max) return i;
+        }
+        return -1;
+    }
     Engine() {}
     ~Engine() { release_all(); if (dl_handle) dlclose(dl_handle); }
 
@@ -783,8 +981,11 @@ private:
 
         const char* env_attn = getenv("SD_MTK_NPU_ATTN_DIR");
         attn_dir = (env_attn && env_attn[0]) ? std::string(env_attn) : (parent_dir + "/attn_dla");
-        has_attn_1152 = (access((attn_dir + "/attn_1152.dla").c_str(), R_OK) == 0);
-        has_attn_1536 = (access((attn_dir + "/attn_1536.dla").c_str(), R_OK) == 0);
+        int attn_max_s = 0;
+        for (int i = 0; i < 5; ++i) {
+            attn_tiers[i].available = (access((attn_dir + "/" + attn_tiers[i].filename).c_str(), R_OK) == 0);
+            if (attn_tiers[i].available) attn_max_s = attn_tiers[i].s_max;
+        }
 
         const char* env_vae = getenv("SD_MTK_NPU_VAE_DIR");
         vae_dir = (env_vae && env_vae[0]) ? std::string(env_vae) : (parent_dir + "/vae_dla");
@@ -815,10 +1016,11 @@ private:
         for (int c = 0; c < 3 && !dl_handle; ++c) {
             dl_handle = dlopen(candidates[c], RTLD_NOW | RTLD_LOCAL);
             if (dl_handle) {
-                fprintf(stderr, "[MTK NPU 890] Loaded runtime v5 (%s + per-token-scale + fused-NEON + %dT-prefetch): %s (S_CHUNK=%d, boost=%d, attn=%d/%d, vae=%d)\n",
+                fprintf(stderr, "[MTK NPU 890] Loaded runtime v6 (%s + multi-res-1K + tiled-VAE + %dT-prefetch): %s (S_CHUNK=%d, boost=%d, attn_max_S=%d, vae=%d)\n",
                         input_i8 ? "8A8W_o16" : "16A4W_o16", prefetch_threads,
                         candidates[c], chunk_size, boost_hint,
-                        (int)has_attn_1152, (int)has_attn_1536, (int)has_vae_dla);
+                        attn_max_s, (int)has_vae_dla);
+                fflush(stderr);
             }
         }
         if (!dl_handle) return;
@@ -847,8 +1049,17 @@ private:
     int  prefetched_layer = -1;
     std::thread prefetch_t0, prefetch_t1;
 
+    struct AttnTier {
+        int s_max;
+        int s_q;
+        int h_batch;
+        const char* filename;
+        bool available;
+        OpSlot slot;
+    };
+
     std::string dla_dir, attn_dir, vae_dir;
-    bool has_attn_1152 = false, has_attn_1536 = false, has_vae_dla = false;
+    bool has_vae_dla = false;
     void* dl_handle = nullptr;
 
     fn_restore_t      fn_restore      = nullptr;
@@ -863,16 +1074,24 @@ private:
 
     OpSlot  slots[32 * 4];
     OpTag   tags[32 * 4];
-    OpSlot  attn_slots[2];
+    AttnTier attn_tiers[5] = {
+        {1152, 1152, 32, "attn_1152.dla",          false, {}},
+        {1536, 1536, 32, "attn_1536.dla",          false, {}},
+        {2560,  512,  8, "attn_q512_k2560_h8.dla", false, {}},
+        {3328,  512,  8, "attn_q512_k3328_h8.dla", false, {}},
+        {4352,  512,  8, "attn_q512_k4352_h8.dla", false, {}},
+    };
     AttnTag attn_tags[32];
     ModTag  mod_tag{0};
 
     std::vector<int8_t>   in_i8;
     std::vector<int16_t>  in_i16, out_i16;
     std::vector<float>    row_alphas;
-    std::vector<uint16_t> attn_q, attn_k, attn_v, attn_o, attn_m;
+    std::vector<uint16_t> attn_q, attn_qt, attn_k, attn_v, attn_o, attn_m;
     float attn_wq[128], attn_wk[128];
     int cached_mask_S = -1, cached_mask_smax = -1;
+    uint64_t cached_mask_hash = 0;
+    int ui_pass = 0, ui_total_passes = 0, ui_steps = 0, ui_passes_per_step = 1;
     SleepBarrier lin_bar, attn_bar;
 
     double total_npu_ms = 0.0, total_attn_ms = 0.0, total_load_ms = 0.0, total_neon_ms = 0.0;

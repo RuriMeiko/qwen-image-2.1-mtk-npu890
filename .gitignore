@@ -12,3 +12,7 @@ compile_linear_dla
 compile_attn_dla
 compile_vae_dla
 sd-cli-npu890
+
+# Android APK build artifacts (contains bundled proprietary MediaTek runtime .so)
+android-app/build/
+*.apk

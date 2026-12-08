@@ -1,0 +1,1260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>Qwen 2.1 · MediaTek NPU 890</title>
+<style>
+  :root {
+    --bg-obsidian: #11100F;
+    --surface-card: #1C1B19;
+    --surface-elevated: #252320;
+    --surface-inset: #151413;
+    --border-hairline: #312E2A;
+    --border-amber: rgba(248, 189, 91, 0.42);
+    --accent-amber: #F8BD5B;
+    --accent-amber-bright: #FFD280;
+    --accent-amber-soft: rgba(248, 189, 91, 0.13);
+    --text-primary: #F3EFEA;
+    --text-secondary: #B4ACA3;
+    --text-muted: #7F7870;
+    --danger: #F06A6A;
+    --ok: #68D391;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Roboto", "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace;
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; width: 100%;
+    background: var(--bg-obsidian);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    width: 100%;
+    background:
+      radial-gradient(ellipse 85% 42% at 50% 34%, rgba(245, 179, 73, 0.085), transparent 72%),
+      var(--bg-obsidian);
+  }
+
+  /* Header */
+  .topbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+  .brand {
+    display: flex; align-items: center; gap: 9px;
+    font-weight: 650; font-size: 15px; letter-spacing: -0.01em;
+  }
+  .brand-mark {
+    width: 26px; height: 26px; border-radius: 8px;
+    background: linear-gradient(145deg, #2B241A, #1B1814);
+    border: 1px solid var(--border-amber);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--accent-amber);
+  }
+  .hw-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 6px 11px; border-radius: 999px;
+    background: rgba(248, 189, 91, 0.07);
+    border: 1px solid rgba(248, 189, 91, 0.34);
+    color: var(--accent-amber);
+    font-family: var(--font-mono);
+    font-size: 11px; font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .hw-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--ok);
+    box-shadow: 0 0 8px rgba(104, 211, 145, 0.8);
+  }
+  .hw-dot.busy {
+    background: var(--accent-amber);
+    box-shadow: 0 0 8px rgba(248, 189, 91, 0.9);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
+
+  /* Storage banner */
+  .notice-bar {
+    margin: 10px 16px 0;
+    padding: 9px 13px;
+    border-radius: 10px;
+    background: rgba(248, 189, 91, 0.11);
+    border: 1px solid rgba(248, 189, 91, 0.28);
+    color: var(--accent-amber-bright);
+    font-size: 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .notice-btn {
+    background: var(--accent-amber); color: #16130E;
+    border: none; border-radius: 999px; padding: 5px 11px;
+    font-size: 11px; font-weight: 700; cursor: pointer;
+  }
+
+  /* Main scrollable canvas */
+  .stage {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 14px 16px 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+  }
+  .stage.top-align { justify-content: flex-start; }
+
+  /* Empty Hero */
+  .empty-hero {
+    text-align: center;
+    max-width: 310px;
+    padding: 20px 8px;
+  }
+  .empty-hero h1 {
+    margin: 0 0 8px;
+    font-size: 20px; font-weight: 650; letter-spacing: -0.02em;
+    color: var(--text-primary);
+  }
+  .empty-hero p {
+    margin: 0;
+    font-size: 13px; line-height: 1.5; color: var(--text-muted);
+  }
+  .chip-row {
+    margin-top: 14px;
+    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+  }
+  .quick-chip {
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-secondary);
+    border-radius: 999px; padding: 6px 11px;
+    font-size: 11.5px; cursor: pointer;
+  }
+  .quick-chip:active { border-color: var(--accent-amber); color: var(--accent-amber); }
+
+  /* LIVE STEP-BY-STEP LOADING CARD (Signature Element) */
+  .progress-card {
+    width: 100%; max-width: 440px;
+    background: linear-gradient(180deg, #1E1C19 0%, #171614 100%);
+    border: 1px solid var(--border-amber);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 36px rgba(248, 189, 91, 0.08);
+  }
+  .prog-head {
+    display: flex; align-items: center; gap: 14px;
+    margin-bottom: 14px;
+  }
+  .ring-wrap {
+    position: relative; width: 62px; height: 62px; flex: 0 0 62px;
+  }
+  .ring-wrap svg { transform: rotate(-90deg); width: 62px; height: 62px; }
+  .ring-bg { fill: none; stroke: #2B2824; stroke-width: 5; }
+  .ring-fg {
+    fill: none; stroke: var(--accent-amber); stroke-width: 5;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.35s ease;
+  }
+  .ring-pct {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: 14px; font-weight: 700;
+    color: var(--accent-amber-bright); font-variant-numeric: tabular-nums;
+  }
+  .prog-title-col { flex: 1; min-width: 0; }
+  .prog-step-big {
+    font-size: 17px; font-weight: 700; letter-spacing: -0.015em;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+  .prog-sub {
+    margin-top: 3px; font-size: 12px; color: var(--text-secondary);
+    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .prog-times {
+    text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  }
+  .prog-eta { font-size: 13px; font-weight: 700; color: var(--accent-amber); }
+  .prog-elapsed { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+
+  /* Step segment blocks */
+  .step-segments {
+    display: flex; gap: 4px; margin-bottom: 10px;
+  }
+  .step-seg {
+    flex: 1; height: 6px; border-radius: 99px;
+    background: #2A2723; overflow: hidden; position: relative;
+  }
+  .step-seg-fill {
+    height: 100%; width: 0%;
+    background: linear-gradient(90deg, #E8A63E, #FFD484);
+    border-radius: 99px;
+    transition: width 0.3s ease;
+  }
+
+  /* Fine Layer sub-bar */
+  .layer-bar-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+    margin-bottom: 5px; font-variant-numeric: tabular-nums;
+  }
+  .layer-track {
+    width: 100%; height: 4px; background: #262420; border-radius: 99px;
+    overflow: hidden; margin-bottom: 14px;
+  }
+  .layer-fill {
+    height: 100%; width: 0%;
+    background: var(--accent-amber);
+    transition: width 0.28s linear;
+  }
+
+  /* 3-stage pipeline list */
+  .pipeline-list {
+    display: flex; flex-direction: column; gap: 7px;
+    padding: 11px 12px;
+    background: var(--surface-inset);
+    border: 1px solid #282521;
+    border-radius: 12px;
+    margin-bottom: 12px;
+  }
+  .pipe-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 12px;
+  }
+  .pipe-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .pipe-dot {
+    width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px;
+    background: #3A3631;
+  }
+  .pipe-row.active .pipe-dot {
+    background: var(--accent-amber);
+    box-shadow: 0 0 8px rgba(248, 189, 91, 0.9);
+  }
+  .pipe-row.done .pipe-dot { background: var(--ok); }
+  .pipe-name { color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+  .pipe-row.active .pipe-name { color: var(--text-primary); font-weight: 600; }
+  .pipe-row.done .pipe-name { color: var(--text-secondary); }
+  .pipe-val {
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .pipe-row.active .pipe-val { color: var(--accent-amber); font-weight: 600; }
+  .pipe-row.done .pipe-val { color: var(--ok); }
+
+  .prog-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .prog-meta {
+    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .cancel-btn {
+    background: rgba(240, 106, 106, 0.12);
+    border: 1px solid rgba(240, 106, 106, 0.35);
+    color: var(--danger);
+    border-radius: 999px; padding: 6px 14px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+
+  /* Result Preview Card */
+  .result-card {
+    width: 100%; max-width: 440px;
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  }
+  .result-img-wrap {
+    position: relative; background: #0C0B0A;
+    display: flex; align-items: center; justify-content: center;
+    max-height: 46vh; overflow: hidden;
+  }
+  .result-img-wrap img {
+    width: 100%; height: auto; max-height: 46vh; object-fit: contain; display: block;
+  }
+  .result-badge {
+    position: absolute; top: 10px; right: 10px;
+    padding: 4px 9px; border-radius: 999px;
+    background: rgba(17, 16, 15, 0.78);
+    border: 1px solid rgba(248, 189, 91, 0.35);
+    color: var(--accent-amber-bright);
+    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+    backdrop-filter: blur(8px);
+  }
+  .result-body { padding: 11px 13px; }
+  .result-prompt {
+    font-size: 12.5px; line-height: 1.4; color: var(--text-secondary);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .result-actions {
+    margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .result-stats {
+    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .mini-btns { display: flex; gap: 6px; }
+  .mini-btn {
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-primary);
+    border-radius: 8px; padding: 5px 10px;
+    font-size: 11.5px; font-weight: 500; cursor: pointer;
+  }
+  .mini-btn:active { border-color: var(--accent-amber); color: var(--accent-amber); }
+
+  /* Error Box */
+  .error-card {
+    width: 100%; max-width: 440px;
+    background: rgba(240, 106, 106, 0.08);
+    border: 1px solid rgba(240, 106, 106, 0.35);
+    border-radius: 14px; padding: 14px;
+    color: #FFB4B4; font-size: 12.5px;
+  }
+  .error-log {
+    margin-top: 8px; padding: 8px; border-radius: 8px;
+    background: #121010; color: #D4B5B5;
+    font-family: var(--font-mono); font-size: 10px;
+    max-height: 120px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+
+  /* Gallery Grid */
+  .gallery-grid {
+    width: 100%; max-width: 520px;
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+    padding-bottom: 10px;
+  }
+  .gal-item {
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 12px; overflow: hidden; cursor: pointer;
+  }
+  .gal-item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #0C0B0A; }
+  .gal-cap {
+    padding: 7px 9px; font-size: 11px; color: var(--text-secondary);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .gal-sub {
+    padding: 0 9px 7px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
+  }
+
+  /* BOTTOM FLOATING COMPOSER (EXACT thechatr.ai LAYOUT) */
+  .composer-dock {
+    flex: 0 0 auto;
+    padding: 0 12px 12px;
+    width: 100%;
+    max-width: 560px;
+    margin: 0 auto;
+  }
+  .folder-tabs {
+    display: inline-flex;
+    align-items: flex-end;
+    margin-left: 2px;
+    position: relative;
+    z-index: 2;
+    margin-bottom: -1px;
+  }
+  .folder-tab {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 14px;
+    font-size: 13px; font-weight: 600;
+    color: var(--text-muted);
+    background: #171615;
+    border: 1px solid var(--border-hairline);
+    border-bottom: 1px solid var(--border-hairline);
+    cursor: pointer;
+  }
+  .folder-tab:first-child { border-radius: 12px 0 0 0; }
+  .folder-tab:last-child { border-radius: 0 12px 0 0; border-left: none; }
+  .folder-tab.active {
+    background: var(--surface-card);
+    color: var(--accent-amber);
+    border-bottom-color: var(--surface-card);
+  }
+
+  .composer-card {
+    background: var(--surface-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 0 16px 16px 16px;
+    padding: 12px;
+    box-shadow: 0 -6px 30px rgba(0, 0, 0, 0.45);
+  }
+
+  .mode-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-bottom: 10px;
+  }
+  .seg-ctrl {
+    display: inline-flex; padding: 3px;
+    background: var(--surface-inset);
+    border: 1px solid #282521;
+    border-radius: 10px;
+  }
+  .seg-btn {
+    border: none; background: transparent;
+    color: var(--text-muted); font-size: 12.5px; font-weight: 600;
+    padding: 6px 11px; border-radius: 7px; cursor: pointer;
+  }
+  .seg-btn.active {
+    background: rgba(248, 189, 91, 0.14);
+    color: var(--accent-amber);
+  }
+
+  .opt-check {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-size: 12.5px; color: var(--text-secondary); cursor: pointer;
+    user-select: none;
+  }
+  .opt-box {
+    width: 17px; height: 17px; border-radius: 5px;
+    border: 1.5px solid #4A453E;
+    display: flex; align-items: center; justify-content: center;
+    background: transparent; color: #16130E;
+    transition: all 0.15s ease;
+  }
+  .opt-check.checked .opt-box {
+    background: var(--accent-amber);
+    border-color: var(--accent-amber);
+  }
+
+  /* Reference Image bar for Image Edit mode */
+  .ref-bar {
+    display: none; align-items: center; gap: 10px;
+    padding: 8px 10px; margin-bottom: 8px;
+    background: var(--surface-inset);
+    border: 1px dashed #3D3831; border-radius: 10px;
+  }
+  .ref-bar.show { display: flex; }
+  .ref-thumb {
+    width: 40px; height: 40px; border-radius: 7px; object-fit: cover;
+    background: #24221F; border: 1px solid var(--border-hairline);
+  }
+  .ref-info { flex: 1; min-width: 0; font-size: 12px; color: var(--text-secondary); }
+  .ref-pick-btn {
+    background: var(--surface-elevated); border: 1px solid var(--border-hairline);
+    color: var(--accent-amber); border-radius: 8px; padding: 6px 11px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+
+  .prompt-input {
+    width: 100%; min-height: 58px; max-height: 112px;
+    background: transparent; border: none; outline: none; resize: none;
+    color: var(--text-primary); font-family: var(--font-sans);
+    font-size: 14.5px; line-height: 1.45;
+    padding: 2px 2px 8px;
+    scrollbar-width: none;
+  }
+  .prompt-input::-webkit-scrollbar { display: none; }
+  .prompt-input::placeholder { color: #6F6961; }
+
+  .composer-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(255, 255, 255, 0.05);
+    flex-wrap: wrap;
+  }
+  .pill-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .ctrl-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 7px 10px; border-radius: 10px;
+    background: var(--surface-elevated);
+    border: 1px solid var(--border-hairline);
+    color: var(--text-primary); font-size: 12px; font-weight: 500;
+    cursor: pointer; max-width: 190px;
+  }
+  .ctrl-pill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ctrl-pill:active { border-color: var(--accent-amber); }
+
+  .cta-group { display: flex; align-items: center; gap: 9px; margin-left: auto; }
+  .est-label {
+    font-family: var(--font-mono); font-size: 11px; color: var(--accent-amber);
+    font-variant-numeric: tabular-nums;
+  }
+  .gen-btn {
+    background: linear-gradient(180deg, #FBD07E 0%, #F4B64E 100%);
+    color: #16130E; border: none; border-radius: 999px;
+    padding: 9px 18px; font-size: 13.5px; font-weight: 700;
+    cursor: pointer; box-shadow: 0 4px 16px rgba(248, 189, 91, 0.25);
+  }
+  .gen-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
+  .gen-btn.stop {
+    background: rgba(240, 106, 106, 0.18);
+    border: 1px solid rgba(240, 106, 106, 0.5);
+    color: #FF9494; box-shadow: none;
+  }
+
+  /* Bottom Sheets & Lightbox */
+  .sheet-backdrop {
+    position: fixed; inset: 0; z-index: 50;
+    background: rgba(0, 0, 0, 0.68);
+    backdrop-filter: blur(4px);
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    width: 100%; max-width: 540px; max-height: 82vh; overflow-y: auto;
+    background: #1B1A18;
+    border: 1px solid var(--border-hairline);
+    border-bottom: none;
+    border-radius: 20px 20px 0 0;
+    padding: 16px 16px 24px;
+  }
+  .sheet-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .sheet-title { font-size: 15px; font-weight: 700; }
+  .sheet-close {
+    background: var(--surface-elevated); border: 1px solid var(--border-hairline);
+    color: var(--text-secondary); width: 30px; height: 30px; border-radius: 50%;
+    font-size: 16px; cursor: pointer;
+  }
+  .model-opt {
+    padding: 12px 13px; border-radius: 12px;
+    background: var(--surface-inset);
+    border: 1px solid var(--border-hairline);
+    margin-bottom: 9px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .model-opt.selected {
+    border-color: var(--accent-amber);
+    background: rgba(248, 189, 91, 0.08);
+  }
+  .model-opt.disabled { opacity: 0.45; }
+  .model-name { font-size: 13.5px; font-weight: 650; color: var(--text-primary); }
+  .model-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
+  .model-tag {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    padding: 4px 8px; border-radius: 999px;
+    background: rgba(104, 211, 145, 0.14); color: var(--ok);
+    white-space: nowrap;
+  }
+  .model-tag.missing { background: rgba(255,255,255,0.06); color: var(--text-muted); }
+
+  .cfg-section { margin-bottom: 15px; }
+  .cfg-label {
+    display: flex; justify-content: space-between;
+    font-size: 12px; font-weight: 600; color: var(--text-secondary);
+    margin-bottom: 8px;
+  }
+  .cfg-label .val { font-family: var(--font-mono); color: var(--accent-amber); }
+  .grid-pills { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .grid-pills.cols3 { grid-template-columns: repeat(3, 1fr); }
+  .opt-pill {
+    padding: 9px 4px; text-align: center; border-radius: 10px;
+    background: var(--surface-inset); border: 1px solid var(--border-hairline);
+    color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .opt-pill.selected {
+    border-color: var(--accent-amber); color: var(--accent-amber);
+    background: var(--accent-amber-soft);
+  }
+  .opt-pill small { display: block; font-size: 9.5px; color: var(--text-muted); font-weight: 400; margin-top: 2px; }
+  input[type="range"] { width: 100%; accent-color: var(--accent-amber); }
+  .text-field {
+    width: 100%; padding: 9px 11px; border-radius: 10px;
+    background: var(--surface-inset); border: 1px solid var(--border-hairline);
+    color: var(--text-primary); font-size: 13px; outline: none;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed; inset: 0; z-index: 80;
+    background: rgba(10, 9, 8, 0.96);
+    display: none; flex-direction: column;
+  }
+  .lightbox.open { display: flex; }
+  .lb-top {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .lb-main {
+    flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 12px; overflow: hidden;
+  }
+  .lb-main img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  .lb-foot {
+    padding: 12px 16px 20px; border-top: 1px solid rgba(255,255,255,0.08);
+    font-size: 12px; color: var(--text-secondary);
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Minimal Top Header -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+          <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z"/>
+        </svg>
+      </div>
+      <span>Qwen 2.1 NPU</span>
+    </div>
+    <div class="hw-pill" id="hwPill">
+      <span class="hw-dot" id="hwDot"></span>
+      <span id="hwText">NPU 890 · --°C</span>
+    </div>
+  </header>
+
+  <div class="notice-bar" id="permBanner" style="display:none;">
+    <span>Grant All-Files permission to load `/sdcard/Qwen21_NPU` models.</span>
+    <button class="notice-btn" onclick="AndroidBridge.openStoragePermission()">Allow</button>
+  </div>
+
+  <!-- Main Stage -->
+  <main class="stage" id="stage"></main>
+
+  <!-- Floating Bottom Composer (thechatr.ai Layout) -->
+  <section class="composer-dock">
+    <div class="folder-tabs">
+      <button class="folder-tab active" id="tabImage" onclick="switchTab('image')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/>
+          <path d="M21 15l-5-5L5 21"/>
+        </svg>
+        Image
+      </button>
+      <button class="folder-tab" id="tabGallery" onclick="switchTab('gallery')">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+        </svg>
+        Gallery
+      </button>
+    </div>
+
+    <div class="composer-card">
+      <div class="mode-row">
+        <div class="seg-ctrl">
+          <button class="seg-btn active" id="modeT2I" onclick="setMode('t2i')">Text to image</button>
+          <button class="seg-btn" id="modeEdit" onclick="setMode('edit')">Image edit</button>
+        </div>
+        <div class="opt-check checked" id="optCheck" onclick="toggleOptimize()">
+          <span class="opt-box">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </span>
+          <span>Optimize prompt</span>
+        </div>
+      </div>
+
+      <div class="ref-bar" id="refBar">
+        <img class="ref-thumb" id="refThumb" src="" alt="" style="display:none;" />
+        <div class="ref-info" id="refInfo">Select a reference image for Qwen Omni Edit</div>
+        <button class="ref-pick-btn" onclick="pickRef()">Choose</button>
+      </div>
+
+      <textarea id="promptInput" class="prompt-input" rows="2"
+        placeholder="Describe the image you have in mind..."></textarea>
+
+      <div class="composer-foot">
+        <div class="pill-group">
+          <button class="ctrl-pill" onclick="openSheet('modelSheet')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#F8BD5B" stroke-width="2">
+              <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6l2.8 2.8M2 12h4m12 0h4M4.9 19.1l2.8-2.8m8.6-8.6l2.8-2.8"/>
+            </svg>
+            <span id="modelPillLabel">Qwen Omni 8-Step</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9A938A" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+
+          <button class="ctrl-pill" onclick="openSheet('sizeSheet')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#B4ACA3" stroke-width="2">
+              <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+              <circle cx="9" cy="6" r="2" fill="#1C1B19"/><circle cx="15" cy="12" r="2" fill="#1C1B19"/><circle cx="11" cy="18" r="2" fill="#1C1B19"/>
+            </svg>
+            <span id="sizePillLabel">1:1 · 1K · 8st</span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9A938A" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
+
+        <div class="cta-group">
+          <span class="est-label" id="estLabel">~6m</span>
+          <button class="gen-btn" id="genBtn" onclick="onGenClick()">Generate</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- Model Picker Bottom Sheet -->
+<div class="sheet-backdrop" id="modelSheet" onclick="if(event.target===this) closeSheets()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <div class="sheet-title">Model & Quality Mode (NPU 890 8A8W)</div>
+      <button class="sheet-close" onclick="closeSheets()">×</button>
+    </div>
+    <div id="modelList"></div>
+  </div>
+</div>
+
+<!-- Aspect Ratio, Resolution & Sampler Settings Sheet -->
+<div class="sheet-backdrop" id="sizeSheet" onclick="if(event.target===this) closeSheets()">
+  <div class="sheet">
+    <div class="sheet-head">
+      <div class="sheet-title">Resolution & Sampling</div>
+      <button class="sheet-close" onclick="closeSheets()">×</button>
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>Aspect Ratio</span><span class="val" id="dimReadout">1024 × 1024</span></div>
+      <div class="grid-pills" id="aspectGrid"></div>
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>Resolution Tier (Native 1K fixes hands!)</span><span class="val" id="tierReadout">1K Native</span></div>
+      <div class="grid-pills cols3" id="tierGrid"></div>
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>Sampling Steps</span><span class="val" id="stepsVal">8</span></div>
+      <input type="range" id="stepsSlider" min="4" max="35" step="1" value="8" oninput="onSliderChange()" />
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>True CFG Scale (1.0 for Turbo, 5.0 for Base)</span><span class="val" id="cfgVal">1.0</span></div>
+      <input type="range" id="cfgSlider" min="1.0" max="7.0" step="0.5" value="1.0" oninput="onSliderChange()" />
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>NPU 890 Boost Hint (75 = Cool 31°C Sweet Spot)</span><span class="val" id="boostVal">75</span></div>
+      <input type="range" id="boostSlider" min="60" max="90" step="5" value="75" oninput="onSliderChange()" />
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>Seed (-1 = Random)</span></div>
+      <input type="number" class="text-field" id="seedInput" value="-1" placeholder="-1 for random" />
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>Negative Prompt (used when CFG &gt; 1.0)</span></div>
+      <input type="text" class="text-field" id="negInput" value="" placeholder='Leave empty for official " " single-space CFG' />
+    </div>
+  </div>
+</div>
+
+<!-- Fullscreen Lightbox -->
+<div class="lightbox" id="lightbox">
+  <div class="lb-top">
+    <span id="lbTitle" style="font-size:13px;font-weight:600;color:#F3EFEA;">Preview</span>
+    <div style="display:flex;gap:8px;">
+      <button class="mini-btn" onclick="lbUseAsEdit()">Edit this</button>
+      <button class="mini-btn" onclick="lbDelete()" style="color:#F06A6A;">Delete</button>
+      <button class="sheet-close" onclick="closeLightbox()">×</button>
+    </div>
+  </div>
+  <div class="lb-main"><img id="lbImg" src="" alt="" /></div>
+  <div class="lb-foot" id="lbMeta"></div>
+</div>
+
+<script>
+const ASPECTS = [
+  { id: '1:1',  r: [1, 1] },
+  { id: '3:4',  r: [3, 4] },
+  { id: '4:3',  r: [4, 3] },
+  { id: '9:16', r: [9, 16] },
+  { id: '16:9', r: [16, 9] },
+];
+const TIERS = [
+  { id: '512', label: '512', sub: 'Fast',   dims: { '1:1':[512,512], '3:4':[512,640], '4:3':[640,512], '9:16':[512,768], '16:9':[768,512] } },
+  { id: '768', label: '768', sub: 'High',   dims: { '1:1':[768,768], '3:4':[768,1024], '4:3':[1024,768], '9:16':[576,1024], '16:9':[1024,576] } },
+  { id: '1K',  label: '1K',  sub: 'Native', dims: { '1:1':[1024,1024], '3:4':[768,1024], '4:3':[1024,768], '9:16':[576,1024], '16:9':[1024,576] } },
+];
+
+let state = {
+  tab: 'image',
+  mode: 't2i',
+  optimize: true,
+  aspect: '1:1',
+  tier: '1K',
+  modelId: 'ultra8',
+  steps: 8,
+  cfg: 1.0,
+  boost: 75,
+  shiftTerminal: 0.0,
+  refPath: '',
+  refUrl: '',
+  models: [],
+  gen: { status: 'idle', phase: 'idle', percent: 0 },
+  gallery: [],
+  lastResult: null,
+  lbItem: null,
+};
+
+function getDims() {
+  const t = TIERS.find(x => x.id === state.tier) || TIERS[2];
+  return t.dims[state.aspect] || [1024, 1024];
+}
+
+function getSelectedModel() {
+  return state.models.find(m => m.id === state.modelId) || state.models.find(m => m.ready) || {
+    id: 'ultra8', label: 'Qwen 2.1 Omni · Ultra 8-Step', dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i8_8step',
+    defaultSteps: 8, defaultCfg: 1.0, shiftTerminal: 0.0, ready: true
+  };
+}
+
+function fmtSec(s) {
+  if (s == null || s < 0 || !isFinite(s)) return '--';
+  s = Math.round(s);
+  const m = Math.floor(s / 60), r = s % 60;
+  return m > 0 ? `${m}m ${String(r).padStart(2,'0')}s` : `${r}s`;
+}
+
+function updateEstimate() {
+  const [w, h] = getDims();
+  const chunks = Math.ceil(((w / 16) * (h / 16) + 96) / 1152);
+  const passes = state.steps * (state.cfg > 1.01 ? 2 : 1);
+  const secPerPass = chunks === 1 ? 17 : (chunks === 3 ? 42 : 66);
+  const vaeSec = w * h >= 1024 * 1024 ? 54 : (w * h >= 768 * 768 ? 24 : 6);
+  const est = passes * secPerPass + vaeSec;
+  document.getElementById('estLabel').textContent = '~' + fmtSec(est);
+  document.getElementById('sizePillLabel').textContent = `${state.aspect} · ${state.tier} · ${state.steps}st`;
+  document.getElementById('dimReadout').textContent = `${w} × ${h}`;
+  document.getElementById('tierReadout').textContent = state.tier === '1K' ? '1K Native' : (state.tier + 'px');
+}
+
+function renderSheets() {
+  // Model list
+  const ml = document.getElementById('modelList');
+  ml.innerHTML = state.models.map(m => `
+    <div class="model-opt ${m.id === state.modelId ? 'selected' : ''} ${!m.ready ? 'disabled' : ''}"
+         onclick="${m.ready ? `selectModel('${m.id}')` : ''}">
+      <div>
+        <div class="model-name">${m.label}</div>
+        <div class="model-desc">${m.desc}</div>
+      </div>
+      <span class="model-tag ${m.ready ? '' : 'missing'}">${m.ready ? 'NPU READY' : 'NOT INSTALLED'}</span>
+    </div>
+  `).join('');
+
+  const cur = getSelectedModel();
+  const shortName = cur.id === 'ultra8' ? 'Qwen Omni 8-Step' : (cur.id === 'base' ? 'Qwen Studio Base' : 'Qwen Turbo 4-Step');
+  document.getElementById('modelPillLabel').textContent = shortName;
+
+  // Aspect pills
+  document.getElementById('aspectGrid').innerHTML = ASPECTS.map(a => `
+    <div class="opt-pill ${state.aspect === a.id ? 'selected' : ''}" onclick="setAspect('${a.id}')">${a.id}</div>
+  `).join('');
+
+  // Tier pills
+  document.getElementById('tierGrid').innerHTML = TIERS.map(t => `
+    <div class="opt-pill ${state.tier === t.id ? 'selected' : ''}" onclick="setTier('${t.id}')">
+      ${t.label}<small>${t.sub}</small>
+    </div>
+  `).join('');
+
+  document.getElementById('stepsSlider').value = state.steps;
+  document.getElementById('stepsVal').textContent = state.steps;
+  document.getElementById('cfgSlider').value = state.cfg;
+  document.getElementById('cfgVal').textContent = state.cfg.toFixed(1);
+  document.getElementById('boostSlider').value = state.boost;
+  document.getElementById('boostVal').textContent = state.boost;
+  updateEstimate();
+}
+
+function selectModel(id) {
+  const m = state.models.find(x => x.id === id);
+  if (!m) return;
+  state.modelId = m.id;
+  state.steps = m.defaultSteps;
+  state.cfg = m.defaultCfg;
+  state.shiftTerminal = m.shiftTerminal || 0.0;
+  renderSheets();
+  closeSheets();
+}
+
+function setAspect(id) { state.aspect = id; renderSheets(); }
+function setTier(id) { state.tier = id; renderSheets(); }
+function onSliderChange() {
+  state.steps = parseInt(document.getElementById('stepsSlider').value, 10);
+  state.cfg = parseFloat(document.getElementById('cfgSlider').value);
+  state.boost = parseInt(document.getElementById('boostSlider').value, 10);
+  document.getElementById('stepsVal').textContent = state.steps;
+  document.getElementById('cfgVal').textContent = state.cfg.toFixed(1);
+  document.getElementById('boostVal').textContent = state.boost;
+  updateEstimate();
+}
+
+function setMode(m) {
+  state.mode = m;
+  document.getElementById('modeT2I').classList.toggle('active', m === 't2i');
+  document.getElementById('modeEdit').classList.toggle('active', m === 'edit');
+  document.getElementById('refBar').classList.toggle('show', m === 'edit');
+}
+function toggleOptimize() {
+  state.optimize = !state.optimize;
+  document.getElementById('optCheck').classList.toggle('checked', state.optimize);
+}
+function pickRef() {
+  if (window.AndroidBridge) AndroidBridge.pickReferenceImage();
+}
+window.onRefPicked = function(obj) {
+  state.refPath = obj.path;
+  state.refUrl = obj.url;
+  const img = document.getElementById('refThumb');
+  img.src = obj.url; img.style.display = 'block';
+  document.getElementById('refInfo').textContent = 'Reference attached · ready for Omni Edit';
+};
+
+function switchTab(t) {
+  state.tab = t;
+  document.getElementById('tabImage').classList.toggle('active', t === 'image');
+  document.getElementById('tabGallery').classList.toggle('active', t === 'gallery');
+  if (t === 'gallery') refreshGallery();
+  renderStage();
+}
+
+function openSheet(id) { renderSheets(); document.getElementById(id).classList.add('open'); }
+function closeSheets() { document.querySelectorAll('.sheet-backdrop').forEach(x => x.classList.remove('open')); }
+
+function setPromptSample(txt) {
+  document.getElementById('promptInput').value = txt;
+}
+
+function refreshGallery() {
+  try {
+    if (window.AndroidBridge) {
+      state.gallery = JSON.parse(AndroidBridge.getGallery() || '[]');
+      if (!state.lastResult && state.gallery.length > 0) {
+        state.lastResult = state.gallery[0];
+      }
+    }
+  } catch (e) {}
+}
+
+function renderStage() {
+  const stage = document.getElementById('stage');
+  const g = state.gen || { status: 'idle' };
+  const btn = document.getElementById('genBtn');
+  const dot = document.getElementById('hwDot');
+
+  if (g.status === 'running') {
+    btn.textContent = 'Stop';
+    btn.classList.add('stop');
+    dot.classList.add('busy');
+  } else {
+    btn.textContent = 'Generate';
+    btn.classList.remove('stop');
+    dot.classList.remove('busy');
+  }
+
+  if (state.tab === 'gallery') {
+    stage.classList.add('top-align');
+    if (!state.gallery.length) {
+      stage.innerHTML = `<div class="empty-hero"><h1>No images yet</h1><p>Generated images are automatically saved to /sdcard/Pictures/Qwen21_NPU.</p></div>`;
+      return;
+    }
+    stage.innerHTML = `<div class="gallery-grid">${state.gallery.map((item, idx) => {
+      const m = item.meta || {};
+      const cap = m.prompt || item.file;
+      const sub = m.width ? `${m.width}×${m.height} · ${m.steps}st · ${m.elapsedSec}s` : `${item.sizeKb} KB`;
+      return `<div class="gal-item" onclick="openLightbox(${idx})">
+        <img src="${item.url}" loading="lazy" />
+        <div class="gal-cap">${escapeHtml(cap)}</div>
+        <div class="gal-sub">${escapeHtml(sub)}</div>
+      </div>`;
+    }).join('')}</div>`;
+    return;
+  }
+
+  stage.classList.remove('top-align');
+
+  // RUNNING: Signature Live Step-by-Step Progress Card!
+  if (g.status === 'running') {
+    const pct = Math.max(0, Math.min(100, g.percent || 0));
+    const r = 26, circ = 2 * Math.PI * r;
+    const offset = circ * (1 - pct / 100);
+    const totalSteps = g.totalSteps || state.steps || 8;
+    const curStep = g.step || 0;
+    const curLayer = g.layer || 0;
+    const phase = g.phase || 'init';
+
+    const llmState = (phase === 'llm' || phase === 'init') ? 'active' : 'done';
+    const llmText = g.llmCached ? 'Cache HIT · 0.0s' : (llmState === 'done' ? `Done (${(g.llmSec||0).toFixed(1)}s)` : 'Qwen3VL-8B...');
+
+    const diffState = phase === 'diffusion' ? 'active' : (phase === 'vae' || phase === 'done' ? 'done' : '');
+    const diffText = phase === 'diffusion'
+      ? `Step ${curStep}/${totalSteps} · L${curLayer}/32` + (g.secPerStep ? ` · ${g.secPerStep}s/st` : '')
+      : (diffState === 'done' ? `${totalSteps}/${totalSteps} steps done` : `Queued (${totalSteps} steps)`);
+
+    const vaeState = phase === 'vae' ? 'active' : (phase === 'done' ? 'done' : '');
+    const vaeText = phase === 'vae'
+      ? `Tile ${g.vaeTile||1}/${g.vaeTiles||1} · Stage ${g.vaeStage||1}/6`
+      : 'Pure NPU 890 FP16';
+
+    let headline = g.phaseLabel || 'Initializing NPU 890...';
+    if (phase === 'diffusion') headline = `Step ${curStep} of ${totalSteps}`;
+    else if (phase === 'vae') headline = `WanVAE Tile ${g.vaeTile||1} of ${g.vaeTiles||1}`;
+
+    let subline = phase === 'diffusion'
+      ? `Layer ${curLayer} / 32 · INT8 8A8W`
+      : (phase === 'vae' ? `Stage ${g.vaeStage||1} / 6 · FP16 Tiled` : `${g.width||1024}×${g.height||1024} · Seed ${g.seed||''}`);
+
+    // Build per-step segments (cap visual blocks at 20 if 35 steps)
+    const segCount = Math.min(totalSteps, 20);
+    let segsHtml = '';
+    const totalPasses = g.totalPasses || totalSteps;
+    const curPass = g.pass || 0;
+    const overallStepFrac = phase === 'vae' ? segCount : (phase === 'diffusion' ? ((Math.max(0, curPass - 1) + curLayer / 32.0) / Math.max(1, totalPasses)) * segCount : 0);
+    for (let i = 0; i < segCount; i++) {
+      const fill = Math.max(0, Math.min(1, overallStepFrac - i)) * 100;
+      segsHtml += `<div class="step-seg"><div class="step-seg-fill" style="width:${fill.toFixed(1)}%"></div></div>`;
+    }
+
+    const layerPct = phase === 'diffusion' ? (curLayer / 32.0 * 100) : (phase === 'vae' ? ((g.vaeStage||0) / 6.0 * 100) : 0);
+    const layerLeft = phase === 'diffusion' ? `Current step layers (${curLayer}/32)` : (phase === 'vae' ? `Current tile stages (${g.vaeStage||0}/6)` : 'Preparing weights...');
+
+    stage.innerHTML = `
+      <div class="progress-card">
+        <div class="prog-head">
+          <div class="ring-wrap">
+            <svg viewBox="0 0 62 62">
+              <circle class="ring-bg" cx="31" cy="31" r="${r}"/>
+              <circle class="ring-fg" cx="31" cy="31" r="${r}" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
+            </svg>
+            <div class="ring-pct">${pct}%</div>
+          </div>
+          <div class="prog-title-col">
+            <div class="prog-step-big">${escapeHtml(headline)}</div>
+            <div class="prog-sub">${escapeHtml(subline)}</div>
+          </div>
+          <div class="prog-times">
+            <div class="prog-eta">ETA ${fmtSec(g.etaSec)}</div>
+            <div class="prog-elapsed">${fmtSec(g.elapsedSec)} elapsed</div>
+          </div>
+        </div>
+
+        <div class="step-segments">${segsHtml}</div>
+
+        <div class="layer-bar-row">
+          <span>${layerLeft}</span>
+          <span>${Math.round(layerPct)}%</span>
+        </div>
+        <div class="layer-track"><div class="layer-fill" style="width:${layerPct.toFixed(1)}%"></div></div>
+
+        <div class="pipeline-list">
+          <div class="pipe-row ${llmState}">
+            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">1. Text Encoder</span></div>
+            <span class="pipe-val">${escapeHtml(llmText)}</span>
+          </div>
+          <div class="pipe-row ${diffState}">
+            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">2. NPU Diffusion</span></div>
+            <span class="pipe-val">${escapeHtml(diffText)}</span>
+          </div>
+          <div class="pipe-row ${vaeState}">
+            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">3. WanVAE Decode</span></div>
+            <span class="pipe-val">${escapeHtml(vaeText)}</span>
+          </div>
+        </div>
+
+        <div class="prog-foot">
+          <span class="prog-meta">${g.width||1024}×${g.height||1024} · ${g.tempC||'--'}°C · ${g.freeRamGb||'--'}G free</span>
+          <button class="cancel-btn" onclick="cancelGen()">Cancel</button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // ERROR state
+  if (g.status === 'error') {
+    stage.innerHTML = `
+      <div class="error-card">
+        <div style="font-weight:700;margin-bottom:4px;">Generation Failed</div>
+        <div>${escapeHtml(g.phaseLabel || 'Unknown error')}</div>
+        <div class="error-log">${escapeHtml(g.error || '')}</div>
+      </div>
+    `;
+    return;
+  }
+
+  // Latest Result Preview
+  if (state.lastResult) {
+    const item = state.lastResult;
+    const m = item.meta || {};
+    const badge = m.width ? `${m.width}×${m.height} · ${m.steps}st` : 'NPU 890';
+    const stats = m.elapsedSec ? `${m.elapsedSec}s · ${m.tempC||'--'}°C · Seed ${m.seed}` : item.file;
+    stage.innerHTML = `
+      <div class="result-card">
+        <div class="result-img-wrap" onclick="openLightboxByFile('${escapeHtml(item.file)}')">
+          <img src="${item.url}" alt="Generated" />
+          <span class="result-badge">${escapeHtml(badge)}</span>
+        </div>
+        <div class="result-body">
+          <div class="result-prompt">${escapeHtml(m.prompt || item.file)}</div>
+          <div class="result-actions">
+            <span class="result-stats">${escapeHtml(stats)}</span>
+            <div class="mini-btns">
+              <button class="mini-btn" onclick="reuseMeta()">Reuse</button>
+              <button class="mini-btn" onclick="openLightboxByFile('${escapeHtml(item.file)}')">Zoom</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  // Clean Empty Hero
+  stage.innerHTML = `
+    <div class="empty-hero">
+      <h1>Create on MediaTek NPU 890</h1>
+      <p>100% offline BF16-grade Qwen-Image-2.1 Omni · Native 1K resolution · Zero GPU load.</p>
+      <div class="chip-row">
+        <button class="quick-chip" onclick="setPromptSample('A candid 35mm film portrait of a young woman holding a clear umbrella on a rainy neon-lit Tokyo street at night, bokeh lights reflecting on wet asphalt, crisp natural skin')">Tokyo Rain 35mm</button>
+        <button class="quick-chip" onclick="setPromptSample('Studio editorial portrait of an orange tabby cat wearing glowing cyberpunk visor, holding a wooden sign reading NPU 890, ultra sharp fur')">Cyber Cat NPU 890</button>
+      </div>
+    </div>
+  `;
+}
+
+function reuseMeta() {
+  if (!state.lastResult || !state.lastResult.meta) return;
+  const m = state.lastResult.meta;
+  if (m.prompt) document.getElementById('promptInput').value = m.prompt;
+  if (m.seed) document.getElementById('seedInput').value = m.seed;
+}
+
+function onGenClick() {
+  if (state.gen && state.gen.status === 'running') {
+    cancelGen();
+    return;
+  }
+  const prompt = document.getElementById('promptInput').value.trim();
+  if (!prompt) {
+    document.getElementById('promptInput').focus();
+    return;
+  }
+  const [w, h] = getDims();
+  const model = getSelectedModel();
+  const seedVal = parseInt(document.getElementById('seedInput').value, 10);
+  const cfgObj = {
+    prompt,
+    negPrompt: document.getElementById('negInput').value,
+    modelId: model.id,
+    dlaDir: model.dlaDir,
+    width: w,
+    height: h,
+    steps: state.steps,
+    cfg: state.cfg,
+    shiftTerminal: state.shiftTerminal,
+    boost: state.boost,
+    seed: isNaN(seedVal) ? -1 : seedVal,
+    optimizePrompt: state.optimize,
+    refImagePath: state.mode === 'edit' ? state.refPath : '',
+  };
+  state.tab = 'image';
+  document.getElementById('tabImage').classList.add('active');
+  document.getElementById('tabGallery').classList.remove('active');
+  if (window.AndroidBridge) {
+    AndroidBridge.startGeneration(JSON.stringify(cfgObj));
+  }
+}
+
+function cancelGen() {
+  if (window.AndroidBridge) AndroidBridge.cancelGeneration();
+}
+
+function openLightbox(idx) {
+  const item = state.gallery[idx];
+  if (!item) return;
+  state.lbItem = item;
+  const m = item.meta || {};
+  document.getElementById('lbImg').src = item.url;
+  document.getElementById('lbTitle').textContent = m.width ? `${m.width}×${m.height} · ${m.steps} steps · Seed ${m.seed}` : item.file;
+  document.getElementById('lbMeta').textContent = m.prompt || item.file;
+  document.getElementById('lightbox').classList.add('open');
+}
+function openLightboxByFile(file) {
+  refreshGallery();
+  const idx = state.gallery.findIndex(x => x.file === file);
+  if (idx >= 0) openLightbox(idx);
+}
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+function lbUseAsEdit() {
+  if (!state.lbItem) return;
+  state.refPath = '/sdcard/Pictures/Qwen21_NPU/' + state.lbItem.file;
+  state.refUrl = state.lbItem.url;
+  const img = document.getElementById('refThumb');
+  img.src = state.lbItem.url; img.style.display = 'block';
+  document.getElementById('refInfo').textContent = 'Using ' + state.lbItem.file;
+  setMode('edit');
+  closeLightbox();
+  switchTab('image');
+}
+function lbDelete() {
+  if (!state.lbItem) return;
+  if (window.AndroidBridge) AndroidBridge.deleteImage(state.lbItem.file);
+  if (state.lastResult && state.lastResult.file === state.lbItem.file) state.lastResult = null;
+  closeLightbox();
+  refreshGallery();
+  renderStage();
+}
+
+function escapeHtml(s) {
+  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+window.onTelemetry = function(t) {
+  if (!t) return;
+  document.getElementById('hwText').textContent = `NPU 890 · ${t.tempC}°C · ${t.freeRamGb}G`;
+  document.getElementById('permBanner').style.display = t.hasStorage ? 'none' : 'flex';
+  if (t.models && t.models.length) {
+    const firstLoad = state.models.length === 0;
+    state.models = t.models;
+    if (firstLoad) {
+      const best = t.models.find(m => m.ready) || t.models[0];
+      if (best) {
+        state.modelId = best.id;
+        state.steps = best.defaultSteps;
+        state.cfg = best.defaultCfg;
+        state.shiftTerminal = best.shiftTerminal || 0.0;
+      }
+      renderSheets();
+    }
+  }
+};
+
+window.onGenState = function(g) {
+  if (!g) return;
+  const prevStatus = state.gen ? state.gen.status : 'idle';
+  state.gen = g;
+  if (g.status === 'done' && prevStatus !== 'done') {
+    refreshGallery();
+    if (g.imageFile) {
+      const found = state.gallery.find(x => x.file === g.imageFile);
+      if (found) state.lastResult = found;
+    }
+  }
+  renderStage();
+};
+
+// Initial boot
+(function init() {
+  try {
+    if (window.AndroidBridge) {
+      window.onTelemetry(JSON.parse(AndroidBridge.getSystemState()));
+      refreshGallery();
+      window.onGenState(JSON.parse(AndroidBridge.getGenState()));
+    }
+  } catch (e) {}
+  renderSheets();
+  renderStage();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,575 @@
+package com.npu890.qwenstudio;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.ServiceInfo;
+import android.media.MediaScannerConnection;
+import android.os.Build;
+import android.os.IBinder;
+import android.os.PowerManager;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public class GenerationService extends Service {
+    public static final String ACTION_START = "com.npu890.qwenstudio.START";
+    public static final String ACTION_CANCEL = "com.npu890.qwenstudio.CANCEL";
+    public static final String EXTRA_CONFIG = "config";
+    private static final String CHANNEL_ID = "npu890_gen";
+    private static final int NOTIF_ID = 8901;
+
+    public interface Listener {
+        void onStateUpdate(JSONObject state);
+    }
+
+    private static volatile Listener sListener;
+    private static volatile JSONObject sLastState = makeIdleState();
+    private static volatile Process sProcess;
+    private static final AtomicBoolean sCancelled = new AtomicBoolean(false);
+    private static final AtomicBoolean sRunning = new AtomicBoolean(false);
+
+    private PowerManager.WakeLock wakeLock;
+
+    public static void setListener(Listener l) {
+        sListener = l;
+        if (l != null && sLastState != null) {
+            l.onStateUpdate(sLastState);
+        }
+    }
+
+    public static JSONObject getLastState() {
+        return sLastState;
+    }
+
+    public static boolean isRunning() {
+        return sRunning.get();
+    }
+
+    private static JSONObject makeIdleState() {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("status", "idle");
+            o.put("phase", "idle");
+            o.put("percent", 0);
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    private void emit(JSONObject state, String notifText) {
+        sLastState = state;
+        Listener l = sListener;
+        if (l != null) l.onStateUpdate(state);
+        if (notifText != null) {
+            updateNotification(notifText, state.optInt("percent", 0));
+        }
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        createNotificationChannel();
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent == null) return START_NOT_STICKY;
+        String action = intent.getAction();
+        if (ACTION_CANCEL.equals(action)) {
+            sCancelled.set(true);
+            Process p = sProcess;
+            if (p != null) {
+                try { p.destroyForcibly(); } catch (Throwable ignored) {}
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_START.equals(action)) {
+            if (sRunning.get()) return START_NOT_STICKY;
+            final String cfgJson = intent.getStringExtra(EXTRA_CONFIG);
+            if (cfgJson == null) return START_NOT_STICKY;
+
+            Notification n = buildNotification("Preparing NPU 890...", 0);
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } else {
+                startForeground(NOTIF_ID, n);
+            }
+
+            sCancelled.set(false);
+            sRunning.set(true);
+            acquireWakeLock();
+            new Thread(() -> runJob(cfgJson), "npu890-worker").start();
+        }
+        return START_NOT_STICKY;
+    }
+
+    private void runJob(String cfgJson) {
+        long tStart = System.currentTimeMillis();
+        long diffStartMs = 0;
+        String outFileName = "";
+        File outFile = null;
+        StringBuilder tailLogs = new StringBuilder();
+
+        try {
+            JSONObject cfg = new JSONObject(cfgJson);
+            String prompt = cfg.optString("prompt", "").trim();
+            String negPrompt = cfg.optString("negPrompt", "");
+            String modelId = cfg.optString("modelId", "ultra8");
+            String dlaDir = cfg.optString("dlaDir", TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step");
+            int width = cfg.optInt("width", 1024);
+            int height = cfg.optInt("height", 1024);
+            int steps = cfg.optInt("steps", 8);
+            double cfgScale = cfg.optDouble("cfg", 1.0);
+            double shiftTerminal = cfg.optDouble("shiftTerminal", 0.0);
+            int boost = cfg.optInt("boost", 75);
+            long seed = cfg.optLong("seed", -1);
+            if (seed < 0) seed = Math.abs(new Random().nextInt(999999999)) + 1;
+            String refImagePath = cfg.optString("refImagePath", "");
+            boolean optimizePrompt = cfg.optBoolean("optimizePrompt", false);
+
+            String finalPrompt = prompt;
+            if (optimizePrompt && !prompt.isEmpty()) {
+                finalPrompt = prompt + ", sharp focus, natural proportions, rich cinematic lighting, authentic fine texture, high detail";
+            }
+
+            // Fallback to available DLA pack if requested pack isn't compiled yet
+            if (!new File(dlaDir, "manifest.bin").exists()) {
+                String[] fallbacks = {
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_base",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8"
+                };
+                for (String fb : fallbacks) {
+                    if (new File(fb, "manifest.bin").exists()) {
+                        dlaDir = fb;
+                        break;
+                    }
+                }
+            }
+
+            File outDir = new File(TelemetryHelper.OUTPUT_DIR);
+            if (!outDir.exists()) outDir.mkdirs();
+            String ts = new SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(new Date());
+            outFileName = "qwen21_" + ts + "_s" + seed + ".png";
+            outFile = new File(outDir, outFileName);
+
+            File cacheDir = new File(getCacheDir(), "cond_cache");
+            if (!cacheDir.exists()) cacheDir.mkdirs();
+
+            String nativeDir = getApplicationInfo().nativeLibraryDir;
+            File sdBin = new File(nativeDir, "libsd_cli_npu890.so");
+            File neuronLib = new File(nativeDir, "libneuronusdk_adapter.mtk.so");
+
+            if (!sdBin.exists()) {
+                throw new RuntimeException("Missing native binary: " + sdBin.getAbsolutePath());
+            }
+
+            List<String> cmd = new ArrayList<>();
+            File niceBin = new File("/system/bin/nice");
+            if (niceBin.exists() && niceBin.canExecute()) {
+                cmd.add("/system/bin/nice");
+                cmd.add("-n");
+                cmd.add("19");
+            }
+            cmd.add(sdBin.getAbsolutePath());
+            cmd.add("--diffusion-model"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen21_shell_i8.gguf");
+            cmd.add("--vae"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen_image_2.1_vae_bf16.safetensors");
+            cmd.add("--llm"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/Qwen3VL-8B-Instruct-Q4_K_M.gguf");
+            cmd.add("-p"); cmd.add(finalPrompt);
+            if (cfgScale > 1.01) {
+                cmd.add("-n"); cmd.add(negPrompt.isEmpty() ? " " : negPrompt);
+            }
+            if (!refImagePath.isEmpty() && new File(refImagePath).exists()) {
+                cmd.add("-r"); cmd.add(refImagePath);
+            }
+            cmd.add("--steps"); cmd.add(String.valueOf(steps));
+            cmd.add("--cfg-scale"); cmd.add(String.format(Locale.US, "%.2f", cfgScale));
+            cmd.add("--sampling-method"); cmd.add("euler");
+            cmd.add("--offload-to-cpu");
+            cmd.add("--diffusion-fa");
+            cmd.add("-W"); cmd.add(String.valueOf(width));
+            cmd.add("-H"); cmd.add(String.valueOf(height));
+            cmd.add("-t"); cmd.add("4");
+            cmd.add("--seed"); cmd.add(String.valueOf(seed));
+            cmd.add("-o"); cmd.add(outFile.getAbsolutePath());
+
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.redirectErrorStream(true);
+            Map<String, String> env = pb.environment();
+            env.put("LD_LIBRARY_PATH", nativeDir);
+            env.put("SD_MTK_NPU_DLA_DIR", dlaDir);
+            env.put("SD_MTK_NPU_ATTN_DIR", TelemetryHelper.MODEL_BASE_DIR + "/attn_dla");
+            env.put("SD_MTK_NPU_VAE_DIR", TelemetryHelper.MODEL_BASE_DIR + "/vae_dla");
+            env.put("SD_MTK_NPU_LIB", neuronLib.getAbsolutePath());
+            env.put("SD_MTK_NPU_COND_CACHE", cacheDir.getAbsolutePath());
+            env.put("SD_MTK_NPU_PIN_LAYERS", "0");
+            env.put("SD_MTK_NPU_PREFETCH", "2");
+            env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
+            if (shiftTerminal > 0.0001) {
+                env.put("SD_MTK_NPU_SHIFT_TERMINAL", String.format(Locale.US, "%.4f", shiftTerminal));
+            }
+
+            // Initial state
+            JSONObject st = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+            st.put("status", "running");
+            st.put("phase", "init");
+            st.put("phaseLabel", "Initializing MediaTek NPU 890...");
+            st.put("percent", 2);
+            emit(st, "Initializing NPU 890...");
+
+            Process proc = pb.start();
+            sProcess = proc;
+
+            int totalPasses = steps * (cfgScale > 1.01 ? 2 : 1);
+            int curPass = 0;
+            int curStep = 0;
+            int curLayer = 0;
+            int vaeTiles = 1;
+            int vaeTile = 0;
+            int vaeStage = 0;
+            boolean llmCached = false;
+            double llmSec = 0.0;
+            double secPerPass = 0.0;
+
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (tailLogs.length() > 4000) tailLogs.delete(0, 1500);
+                    tailLogs.append(line).append('\n');
+
+                    if (line.contains("[NPU_UI]")) {
+                        String sub = line.substring(line.indexOf("[NPU_UI]") + 8).trim();
+                        if (sub.startsWith("STAGE llm_cache_hit")) {
+                            llmCached = true;
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "llm_done");
+                            u.put("llmCached", true);
+                            u.put("phaseLabel", "Prompt Cache HIT (0.0s) · Loading DiT...");
+                            u.put("percent", 8);
+                            emit(u, "Prompt Cache HIT · Starting NPU 890...");
+                        } else if (sub.startsWith("STAGE llm_start")) {
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "llm");
+                            u.put("phaseLabel", "Encoding prompt with Qwen3VL-8B...");
+                            u.put("percent", 5);
+                            emit(u, "Encoding prompt (Qwen3VL-8B)...");
+                        } else if (sub.startsWith("STAGE llm_done")) {
+                            llmSec = parseDoubleArg(sub, "sec=", 0.0);
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "llm_done");
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("phaseLabel", String.format(Locale.US, "Prompt encoded (%.1fs) · Warming NPU 890...", llmSec));
+                            u.put("percent", 10);
+                            emit(u, "Prompt encoded · Starting NPU Diffusion...");
+                        } else if (sub.startsWith("STEP_INIT")) {
+                            totalPasses = parseIntArg(sub, "passes=", totalPasses);
+                            steps = parseIntArg(sub, "steps=", steps);
+                            diffStartMs = System.currentTimeMillis();
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "diffusion");
+                            u.put("step", 1);
+                            u.put("totalSteps", steps);
+                            u.put("pass", 1);
+                            u.put("totalPasses", totalPasses);
+                            u.put("layer", 0);
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("phaseLabel", String.format(Locale.US, "NPU 890 Diffusion · Step 1 / %d", steps));
+                            u.put("percent", 10);
+                            emit(u, String.format(Locale.US, "Step 1/%d · Layer 0/32", steps));
+                        } else if (sub.startsWith("LAYER")) {
+                            int[] pPair = parsePairArg(sub, "pass=");
+                            int[] sPair = parsePairArg(sub, "step=");
+                            int[] lPair = parsePairArg(sub, "layer=");
+                            if (pPair != null) { curPass = pPair[0]; if (pPair[1] > 0) totalPasses = pPair[1]; }
+                            if (sPair != null) { curStep = sPair[0]; if (sPair[1] > 0) steps = sPair[1]; }
+                            if (lPair != null) { curLayer = lPair[0]; }
+
+                            double fracPass = ((curPass - 1) + (curLayer / 32.0)) / Math.max(1.0, totalPasses);
+                            int pct = 10 + (int) Math.round(fracPass * 78.0);
+                            if (pct > 88) pct = 88;
+
+                            double diffElapsed = diffStartMs > 0 ? (System.currentTimeMillis() - diffStartMs) / 1000.0 : 0.0;
+                            double donePasses = (curPass - 1) + (curLayer / 32.0);
+                            double etaSec = -1;
+                            if (donePasses > 0.15) {
+                                secPerPass = diffElapsed / donePasses;
+                                double remPasses = Math.max(0.0, totalPasses - donePasses);
+                                double vaeEst = (width >= 1024 ? 38.0 : (width >= 768 ? 18.0 : 5.5));
+                                etaSec = remPasses * secPerPass + vaeEst;
+                            }
+
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "diffusion");
+                            u.put("step", curStep);
+                            u.put("totalSteps", steps);
+                            u.put("pass", curPass);
+                            u.put("totalPasses", totalPasses);
+                            u.put("layer", curLayer);
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("secPerStep", Math.round(secPerPass * (totalPasses / (double) Math.max(1, steps)) * 10.0) / 10.0);
+                            u.put("etaSec", etaSec >= 0 ? Math.round(etaSec) : -1);
+                            u.put("phaseLabel", String.format(Locale.US, "Step %d / %d · Layer %d / 32", curStep, steps, curLayer));
+                            u.put("percent", pct);
+                            emit(u, String.format(Locale.US, "Step %d/%d · Layer %d/32 · %.1f°C", curStep, steps, curLayer, u.optDouble("tempC", 0)));
+                        } else if (sub.startsWith("STEP_DONE")) {
+                            int[] pPair = parsePairArg(sub, "pass=");
+                            int[] sPair = parsePairArg(sub, "step=");
+                            if (pPair != null) { curPass = pPair[0]; if (pPair[1] > 0) totalPasses = pPair[1]; }
+                            if (sPair != null) { curStep = sPair[0]; if (sPair[1] > 0) steps = sPair[1]; }
+                            int pct = 10 + (int) Math.round((curPass / Math.max(1.0, totalPasses)) * 78.0);
+                            if (pct > 88) pct = 88;
+                            double diffElapsed = diffStartMs > 0 ? (System.currentTimeMillis() - diffStartMs) / 1000.0 : 0.0;
+                            secPerPass = diffElapsed / Math.max(1.0, curPass);
+                            double vaeEst = (width >= 1024 ? 38.0 : (width >= 768 ? 18.0 : 5.5));
+                            double etaSec = Math.max(0.0, totalPasses - curPass) * secPerPass + vaeEst;
+
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "diffusion");
+                            u.put("step", curStep);
+                            u.put("totalSteps", steps);
+                            u.put("pass", curPass);
+                            u.put("totalPasses", totalPasses);
+                            u.put("layer", 32);
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("secPerStep", Math.round(secPerPass * (totalPasses / (double) Math.max(1, steps)) * 10.0) / 10.0);
+                            u.put("etaSec", Math.round(etaSec));
+                            u.put("phaseLabel", String.format(Locale.US, "Completed Step %d / %d", curStep, steps));
+                            u.put("percent", pct);
+                            emit(u, String.format(Locale.US, "Step %d/%d done · %.1f°C", curStep, steps, u.optDouble("tempC", 0)));
+                        } else if (sub.startsWith("VAE_START")) {
+                            vaeTiles = parseIntArg(sub, "tiles=", 1);
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "vae");
+                            u.put("step", steps);
+                            u.put("totalSteps", steps);
+                            u.put("vaeTile", 1);
+                            u.put("vaeTiles", vaeTiles);
+                            u.put("vaeStage", 1);
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("phaseLabel", String.format(Locale.US, "WanVAE NPU Decode · Tile 1/%d", vaeTiles));
+                            u.put("percent", 89);
+                            emit(u, String.format(Locale.US, "WanVAE NPU Decoding (%d tiles)...", vaeTiles));
+                        } else if (sub.startsWith("VAE_PROGRESS")) {
+                            int[] tPair = parsePairArg(sub, "tile=");
+                            int[] stPair = parsePairArg(sub, "stage=");
+                            if (tPair != null) { vaeTile = tPair[0]; vaeTiles = Math.max(1, tPair[1]); }
+                            if (stPair != null) { vaeStage = stPair[0]; }
+                            double vFrac = ((vaeTile - 1) + (vaeStage / 6.0)) / Math.max(1.0, vaeTiles);
+                            int pct = 89 + (int) Math.round(vFrac * 10.0);
+                            if (pct > 99) pct = 99;
+                            JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                            u.put("status", "running");
+                            u.put("phase", "vae");
+                            u.put("step", steps);
+                            u.put("totalSteps", steps);
+                            u.put("vaeTile", vaeTile);
+                            u.put("vaeTiles", vaeTiles);
+                            u.put("vaeStage", vaeStage);
+                            u.put("llmCached", llmCached);
+                            u.put("llmSec", llmSec);
+                            u.put("phaseLabel", String.format(Locale.US, "WanVAE NPU · Tile %d/%d · Stage %d/6", vaeTile, vaeTiles, vaeStage));
+                            u.put("percent", pct);
+                            emit(u, String.format(Locale.US, "WanVAE Tile %d/%d · Stage %d/6", vaeTile, vaeTiles, vaeStage));
+                        }
+                    }
+                }
+            }
+
+            int rc = proc.waitFor();
+            double totalSec = (System.currentTimeMillis() - tStart) / 1000.0;
+
+            if (sCancelled.get()) {
+                if (outFile != null && outFile.exists()) outFile.delete();
+                JSONObject c = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                c.put("status", "cancelled");
+                c.put("phase", "idle");
+                c.put("phaseLabel", "Generation cancelled");
+                c.put("percent", 0);
+                emit(c, null);
+            } else if (rc == 0 && outFile != null && outFile.exists() && outFile.length() > 1000) {
+                // Save metadata sidecar
+                JSONObject meta = new JSONObject();
+                meta.put("file", outFileName);
+                meta.put("prompt", prompt);
+                meta.put("finalPrompt", finalPrompt);
+                meta.put("negPrompt", negPrompt);
+                meta.put("modelId", modelId);
+                meta.put("width", width);
+                meta.put("height", height);
+                meta.put("steps", steps);
+                meta.put("cfg", cfgScale);
+                meta.put("seed", seed);
+                meta.put("elapsedSec", Math.round(totalSec * 10.0) / 10.0);
+                meta.put("tempC", Math.round(TelemetryHelper.getBatteryTempC(this) * 10.0) / 10.0);
+                meta.put("createdAt", System.currentTimeMillis());
+                try (FileOutputStream fos = new FileOutputStream(new File(outDir, outFileName + ".json"))) {
+                    fos.write(meta.toString(2).getBytes(StandardCharsets.UTF_8));
+                } catch (Throwable ignored) {}
+
+                MediaScannerConnection.scanFile(this, new String[]{outFile.getAbsolutePath()}, new String[]{"image/png"}, null);
+
+                JSONObject d = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                d.put("status", "done");
+                d.put("phase", "done");
+                d.put("phaseLabel", String.format(Locale.US, "Finished in %.1fs", totalSec));
+                d.put("percent", 100);
+                d.put("imageFile", outFileName);
+                d.put("meta", meta);
+                emit(d, null);
+            } else {
+                JSONObject e = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);
+                e.put("status", "error");
+                e.put("phase", "error");
+                e.put("phaseLabel", "Engine exited with code " + rc);
+                e.put("error", tailLogs.toString());
+                e.put("percent", 0);
+                emit(e, null);
+            }
+        } catch (Throwable t) {
+            try {
+                JSONObject e = makeIdleState();
+                e.put("status", "error");
+                e.put("phase", "error");
+                e.put("phaseLabel", t.getMessage() != null ? t.getMessage() : t.toString());
+                e.put("error", t.toString() + "\n" + tailLogs);
+                emit(e, null);
+            } catch (Throwable ignored) {}
+        } finally {
+            sProcess = null;
+            sRunning.set(false);
+            releaseWakeLock();
+            stopForeground(true);
+            stopSelf();
+        }
+    }
+
+    private JSONObject baseState(String prompt, String modelId, int w, int h, int steps, double cfg, long seed, long tStart) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("prompt", prompt);
+            o.put("modelId", modelId);
+            o.put("width", w);
+            o.put("height", h);
+            o.put("totalSteps", steps);
+            o.put("cfg", cfg);
+            o.put("seed", seed);
+            o.put("elapsedSec", Math.round(((System.currentTimeMillis() - tStart) / 1000.0) * 10.0) / 10.0);
+            o.put("tempC", Math.round(TelemetryHelper.getBatteryTempC(this) * 10.0) / 10.0);
+            o.put("freeRamGb", Math.round(TelemetryHelper.getFreeRamGb() * 10.0) / 10.0);
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    private static int parseIntArg(String s, String key, int defVal) {
+        int idx = s.indexOf(key);
+        if (idx < 0) return defVal;
+        int start = idx + key.length();
+        int end = start;
+        while (end < s.length() && (Character.isDigit(s.charAt(end)) || s.charAt(end) == '-')) end++;
+        try { return Integer.parseInt(s.substring(start, end)); } catch (Throwable e) { return defVal; }
+    }
+
+    private static double parseDoubleArg(String s, String key, double defVal) {
+        int idx = s.indexOf(key);
+        if (idx < 0) return defVal;
+        int start = idx + key.length();
+        int end = start;
+        while (end < s.length() && (Character.isDigit(s.charAt(end)) || s.charAt(end) == '.' || s.charAt(end) == '-')) end++;
+        try { return Double.parseDouble(s.substring(start, end)); } catch (Throwable e) { return defVal; }
+    }
+
+    private static int[] parsePairArg(String s, String key) {
+        int idx = s.indexOf(key);
+        if (idx < 0) return null;
+        int start = idx + key.length();
+        int end = s.indexOf(' ', start);
+        if (end < 0) end = s.length();
+        String tok = s.substring(start, end).trim();
+        String[] parts = tok.split("/");
+        if (parts.length != 2) return null;
+        try {
+            return new int[]{Integer.parseInt(parts[0]), Integer.parseInt(parts[1])};
+        } catch (Throwable e) {
+            return null;
+        }
+    }
+
+    private void acquireWakeLock() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "QwenNpuStudio::GenLock");
+                wakeLock.acquire(60 * 60 * 1000L);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void releaseWakeLock() {
+        try {
+            if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
+        } catch (Throwable ignored) {}
+    }
+
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "NPU 890 Generation", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Live progress while generating on MediaTek NPU 890");
+            NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (nm != null) nm.createNotificationChannel(ch);
+        }
+    }
+
+    private Notification buildNotification(String text, int percent) {
+        Intent open = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder b = (Build.VERSION.SDK_INT >= 26)
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        b.setContentTitle("Qwen 2.1 · MediaTek NPU 890")
+                .setContentText(text)
+                .setSmallIcon(R.drawable.ic_launcher)
+                .setOngoing(true)
+                .setContentIntent(pi)
+                .setProgress(100, Math.max(0, Math.min(100, percent)), percent <= 0);
+        return b.build();
+    }
+
+    private void updateNotification(String text, int percent) {
+        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) nm.notify(NOTIF_ID, buildNotification(text, percent));
+    }
+}

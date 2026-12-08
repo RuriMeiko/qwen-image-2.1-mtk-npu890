@@ -1,0 +1,115 @@
+package com.npu890.qwenstudio;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Environment;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+
+public class TelemetryHelper {
+    public static final String MODEL_BASE_DIR = "/sdcard/Qwen21_NPU";
+    public static final String OUTPUT_DIR = "/sdcard/Pictures/Qwen21_NPU";
+
+    public static double getBatteryTempC(Context ctx) {
+        try {
+            Intent i = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i != null) {
+                int tenths = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
+                return tenths / 10.0;
+            }
+        } catch (Throwable ignored) {}
+        return 0.0;
+    }
+
+    public static int getBatteryLevel(Context ctx) {
+        try {
+            Intent i = ctx.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            if (i != null) {
+                int lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                if (lvl >= 0 && scale > 0) return (lvl * 100) / scale;
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+    }
+
+    public static double getFreeRamGb() {
+        try (BufferedReader br = new BufferedReader(new FileReader("/proc/meminfo"))) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.startsWith("MemAvailable:")) {
+                    String[] parts = line.trim().split("\\s+");
+                    if (parts.length >= 2) {
+                        long kb = Long.parseLong(parts[1]);
+                        return kb / (1024.0 * 1024.0);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        return 0.0;
+    }
+
+    public static boolean hasStorageAccess() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            return Environment.isExternalStorageManager();
+        }
+        return true;
+    }
+
+    public static JSONObject getSystemState(Context ctx) {
+        JSONObject o = new JSONObject();
+        try {
+            o.put("tempC", Math.round(getBatteryTempC(ctx) * 10.0) / 10.0);
+            o.put("batteryPct", getBatteryLevel(ctx));
+            o.put("freeRamGb", Math.round(getFreeRamGb() * 10.0) / 10.0);
+            o.put("hasStorage", hasStorageAccess());
+            o.put("soc", Build.HARDWARE + " · " + Build.MODEL);
+
+            JSONArray models = new JSONArray();
+            addModelIfPresent(models, "ultra8", "Qwen 2.1 Omni · Ultra 8-Step",
+                    "Best Anatomy (72.9) · 8 steps · CFG 1.0",
+                    MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
+            addModelIfPresent(models, "base", "Qwen 2.1 Omni · Studio Base",
+                    "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
+                    MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
+            addModelIfPresent(models, "turbo4", "Qwen 2.1 Omni · Fast 4-Step",
+                    "Fast Preview · 4 steps · CFG 1.0",
+                    MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
+            o.put("models", models);
+
+            int maxAttnS = 0;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists()) maxAttnS = 1152;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h8.dla").exists()) maxAttnS = 2560;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k3328_h8.dla").exists()) maxAttnS = 3328;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k4352_h8.dla").exists()) maxAttnS = 4352;
+            o.put("maxAttnS", maxAttnS);
+            o.put("hasVae", new File(MODEL_BASE_DIR + "/vae_dla/vae_s4.dla").exists());
+        } catch (Throwable ignored) {}
+        return o;
+    }
+
+    private static void addModelIfPresent(JSONArray arr, String id, String label, String desc,
+                                          String dlaDir, int defSteps, double defCfg, double shiftTerminal) {
+        try {
+            boolean ready = new File(dlaDir, "manifest.bin").exists();
+            JSONObject m = new JSONObject();
+            m.put("id", id);
+            m.put("label", label);
+            m.put("desc", desc);
+            m.put("dlaDir", dlaDir);
+            m.put("defaultSteps", defSteps);
+            m.put("defaultCfg", defCfg);
+            m.put("shiftTerminal", shiftTerminal);
+            m.put("ready", ready);
+            arr.put(m);
+        } catch (Throwable ignored) {}
+    }
+}
