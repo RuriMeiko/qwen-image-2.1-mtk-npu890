@@ -553,6 +553,7 @@
   .cfg-label .val { font-family: var(--font-mono); color: var(--accent-amber); }
   .grid-pills { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .grid-pills.cols3 { grid-template-columns: repeat(3, 1fr); }
+  .grid-pills.cols2 { grid-template-columns: repeat(2, 1fr); }
   .opt-pill {
     padding: 9px 4px; text-align: center; border-radius: 10px;
     background: var(--surface-inset); border: 1px solid var(--border-hairline);
@@ -721,8 +722,18 @@
     </div>
 
     <div class="cfg-section">
+      <div class="cfg-label"><span>v8 Quad-Core MDLA 5.5 + TaylorSeer</span><span class="val" id="taylorReadout">Balanced (35dB)</span></div>
+      <div class="grid-pills cols3" id="taylorGrid"></div>
+    </div>
+
+    <div class="cfg-section">
+      <div class="cfg-label"><span>1K Pipeline (Native Full 1K = Zero Artifacts)</span><span class="val" id="cascadeReadout">Native Full 1K</span></div>
+      <div class="grid-pills cols2" id="cascadeGrid"></div>
+    </div>
+
+    <div class="cfg-section">
       <div class="cfg-label"><span>Sampling Steps</span><span class="val" id="stepsVal">8</span></div>
-      <input type="range" id="stepsSlider" min="4" max="35" step="1" value="8" oninput="onSliderChange()" />
+      <input type="range" id="stepsSlider" min="3" max="35" step="1" value="8" oninput="onSliderChange()" />
     </div>
 
     <div class="cfg-section">
@@ -731,8 +742,8 @@
     </div>
 
     <div class="cfg-section">
-      <div class="cfg-label"><span>NPU 890 Boost Hint (75 = Cool 31°C Sweet Spot)</span><span class="val" id="boostVal">75</span></div>
-      <input type="range" id="boostSlider" min="60" max="90" step="5" value="75" oninput="onSliderChange()" />
+      <div class="cfg-label"><span>NPU 890 Boost Hint (100 = Turbo 4×MDLA 5.5)</span><span class="val" id="boostVal">100</span></div>
+      <input type="range" id="boostSlider" min="60" max="100" step="5" value="100" oninput="onSliderChange()" />
     </div>
 
     <div class="cfg-section">
@@ -775,6 +786,16 @@ const TIERS = [
   { id: '1K',  label: '1K',  sub: 'Native', dims: { '1:1':[1024,1024], '3:4':[768,1024], '4:3':[1024,768], '9:16':[576,1024], '16:9':[1024,576] } },
 ];
 
+const TAYLOR_OPTS = [
+  { id: 0, label: 'Exact',    sub: 'All 32L' },
+  { id: 1, label: 'Balanced', sub: '35dB Lossless' },
+  { id: 2, label: 'Turbo',    sub: 'Max Speed' },
+];
+const CASCADE_OPTS = [
+  { id: false, label: 'Native Full 1K', sub: 'Default · Max Fidelity' },
+  { id: true,  label: 'Cascade 512→1K', sub: 'Experimental' },
+];
+
 let state = {
   tab: 'image',
   mode: 't2i',
@@ -784,7 +805,9 @@ let state = {
   modelId: 'ultra8',
   steps: 8,
   cfg: 1.0,
-  boost: 75,
+  boost: 100,
+  taylorMode: 1,
+  cascade: false,
   shiftTerminal: 0.0,
   refPath: '',
   refUrl: '',
@@ -816,15 +839,27 @@ function fmtSec(s) {
 
 function updateEstimate() {
   const [w, h] = getDims();
-  const chunks = Math.ceil(((w / 16) * (h / 16) + 96) / 1152);
-  const passes = state.steps * (state.cfg > 1.01 ? 2 : 1);
-  const secPerPass = chunks === 1 ? 17 : (chunks === 3 ? 42 : 66);
-  const vaeSec = w * h >= 1024 * 1024 ? 54 : (w * h >= 768 * 768 ? 24 : 6);
-  const est = passes * secPerPass + vaeSec;
+  const cfgMult = state.cfg > 1.01 ? 2 : 1;
+  const tayFactor = state.taylorMode === 0 ? 1.0 : (state.taylorMode === 1 ? 0.72 : 0.62);
+  const vaeSec = w * h >= 1024 * 1024 ? 18.6 : (w * h >= 768 * 768 ? 14.0 : 4.8);
+  let est = 0;
+  if (state.cascade && (w >= 768 || h >= 768) && state.mode === 't2i') {
+    const baseSt = Math.min(state.steps, 4);
+    const refSt = state.steps >= 6 ? 3 : 2;
+    const sec1k = w * h >= 1024 * 1024 ? 44 : 26;
+    est = (baseSt * 10.5 * tayFactor + refSt * sec1k * (state.taylorMode >= 2 && refSt === 3 ? 0.72 : 1.0)) * cfgMult + vaeSec;
+  } else {
+    const chunks = Math.ceil(((w / 16) * (h / 16) + 96) / 1152);
+    const secPerPass = chunks === 1 ? 10.8 : (chunks === 3 ? 27 : 44);
+    est = state.steps * cfgMult * secPerPass * tayFactor + vaeSec;
+  }
   document.getElementById('estLabel').textContent = '~' + fmtSec(est);
-  document.getElementById('sizePillLabel').textContent = `${state.aspect} · ${state.tier} · ${state.steps}st`;
+  const tag = (state.cascade && (w >= 768 || h >= 768)) ? 'Cas' : `${state.steps}st`;
+  document.getElementById('sizePillLabel').textContent = `${state.aspect} · ${state.tier} · ${tag}`;
   document.getElementById('dimReadout').textContent = `${w} × ${h}`;
   document.getElementById('tierReadout').textContent = state.tier === '1K' ? '1K Native' : (state.tier + 'px');
+  document.getElementById('taylorReadout').textContent = (TAYLOR_OPTS.find(x => x.id === state.taylorMode) || TAYLOR_OPTS[1]).label;
+  document.getElementById('cascadeReadout').textContent = state.cascade ? 'Cascade 512→1K' : 'Native Full 1K';
 }
 
 function renderSheets() {
@@ -857,6 +892,20 @@ function renderSheets() {
     </div>
   `).join('');
 
+  // TaylorSeer Speed Engine pills
+  document.getElementById('taylorGrid').innerHTML = TAYLOR_OPTS.map(t => `
+    <div class="opt-pill ${state.taylorMode === t.id ? 'selected' : ''}" onclick="setTaylor(${t.id})">
+      ${t.label}<small>${t.sub}</small>
+    </div>
+  `).join('');
+
+  // 1K Cascade pills
+  document.getElementById('cascadeGrid').innerHTML = CASCADE_OPTS.map(c => `
+    <div class="opt-pill ${state.cascade === c.id ? 'selected' : ''}" onclick="setCascade(${c.id})">
+      ${c.label}<small>${c.sub}</small>
+    </div>
+  `).join('');
+
   document.getElementById('stepsSlider').value = state.steps;
   document.getElementById('stepsVal').textContent = state.steps;
   document.getElementById('cfgSlider').value = state.cfg;
@@ -879,6 +928,8 @@ function selectModel(id) {
 
 function setAspect(id) { state.aspect = id; renderSheets(); }
 function setTier(id) { state.tier = id; renderSheets(); }
+function setTaylor(m) { state.taylorMode = m; renderSheets(); }
+function setCascade(b) { state.cascade = !!b; renderSheets(); }
 function onSliderChange() {
   state.steps = parseInt(document.getElementById('stepsSlider').value, 10);
   state.cfg = parseFloat(document.getElementById('cfgSlider').value);
@@ -1001,8 +1052,8 @@ function renderStage() {
     else if (phase === 'vae') headline = `WanVAE Tile ${g.vaeTile||1} of ${g.vaeTiles||1}`;
 
     let subline = phase === 'diffusion'
-      ? `Layer ${curLayer} / 32 · INT8 8A8W`
-      : (phase === 'vae' ? `Stage ${g.vaeStage||1} / 6 · FP16 Tiled` : `${g.width||1024}×${g.height||1024} · Seed ${g.seed||''}`);
+      ? `Layer ${curLayer} / 32 · 4×MDLA 5.5 INT8`
+      : (phase === 'vae' ? `Stage ${g.vaeStage||1} / 6 · 4×MDLA 5.5 FP16` : `${g.width||1024}×${g.height||1024} · Seed ${g.seed||''}`);
 
     // Build per-step segments (cap visual blocks at 20 if 35 steps)
     const segCount = Math.min(totalSteps, 20);
@@ -1153,6 +1204,8 @@ function onGenClick() {
     cfg: state.cfg,
     shiftTerminal: state.shiftTerminal,
     boost: state.boost,
+    taylorMode: state.taylorMode,
+    cascade: state.cascade,
     seed: isNaN(seedVal) ? -1 : seedVal,
     optimizePrompt: state.optimize,
     refImagePath: state.mode === 'edit' ? state.refPath : '',

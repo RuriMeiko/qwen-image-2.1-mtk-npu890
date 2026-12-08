@@ -11,7 +11,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 SD_BIN="${1:?Usage: $0 <path/to/sd-cli-npu890> <path/to/libneuronusdk_adapter.mtk.so> [out.apk]}"
 NEURON_SO="${2:?Usage: $0 <path/to/sd-cli-npu890> <path/to/libneuronusdk_adapter.mtk.so> [out.apk]}"
-OUT_APK="${3:-$APP_DIR/build/QwenNpuStudio-v6.apk}"
+OUT_APK="${3:-$APP_DIR/build/QwenNpuStudio-v8.apk}"
 
 BUILD="$APP_DIR/build"
 rm -rf "$BUILD"

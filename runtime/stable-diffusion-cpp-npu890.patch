@@ -5,7 +5,7 @@ diff --git a/examples/server/frontend b/examples/server/frontend
 -Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8
 +Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8-dirty
 diff --git a/src/model/diffusion/qwen_image_2_1.hpp b/src/model/diffusion/qwen_image_2_1.hpp
-index cb04405..6685b10 100644
+index cb04405..73f4fac 100644
 --- a/src/model/diffusion/qwen_image_2_1.hpp
 +++ b/src/model/diffusion/qwen_image_2_1.hpp
 @@ -2,6 +2,7 @@
@@ -144,14 +144,14 @@ index cb04405..6685b10 100644
          ggml_tensor* forward(GGMLRunnerContext* ctx, ggml_tensor* x, const std::vector<ggml_tensor*>& modulation, ggml_tensor* pe, const QwenImage21Layout& layout, const std::vector<ggml_tensor*>& masks) {
 +#ifdef SD_MEDIATEK_NPU890
 +            if (layer_idx >= 0 && MtkNpu890::Engine::instance().enabled() && x->ne[2] == 1) {
-+                auto h       = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[0], layout.prefix_length);
++                auto h       = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[0], layout.prefix_length, layer_idx);
 +                h            = std::dynamic_pointer_cast<QwenImage21Attention>(blocks["attn"])->forward(ctx, h, pe, layout.segments, masks);
-+                x            = MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[1], layout.prefix_length);
-+                h            = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[2], layout.prefix_length);
++                x            = MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[1], layout.prefix_length, layer_idx);
++                h            = MtkNpu890::npu_ln_mod(ctx->ggml_ctx, x, modulation[2], layout.prefix_length, layer_idx);
 +                auto gate_up = MtkNpu890::npu_linear(ctx->ggml_ctx, h, layer_idx, 2, hidden_size, 2 * intermediate_size);
-+                h            = MtkNpu890::npu_swiglu(ctx->ggml_ctx, gate_up);
++                h            = MtkNpu890::npu_swiglu(ctx->ggml_ctx, gate_up, layer_idx);
 +                h            = MtkNpu890::npu_linear(ctx->ggml_ctx, h, layer_idx, 3, intermediate_size, hidden_size);
-+                return MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[3], layout.prefix_length);
++                return MtkNpu890::npu_res_gate(ctx->ggml_ctx, x, h, modulation[3], layout.prefix_length, layer_idx);
 +            }
 +#endif
              auto h = std::dynamic_pointer_cast<LayerNorm>(blocks["img_norm1"])->forward(ctx, x);
@@ -166,7 +166,28 @@ index cb04405..6685b10 100644
              }
          }
  
-@@ -311,6 +379,12 @@ namespace Qwen {
+@@ -285,8 +353,20 @@ namespace Qwen {
+             }
+             sd::ggml_graph_cut::mark_graph_cut(joint, "qwen_image_2_1.prelude", "joint");
+             for (int i = 0; i < config.num_layers; ++i) {
++#ifdef SD_MEDIATEK_NPU890
++                if (MtkNpu890::Engine::instance().enabled() && MtkNpu890::Engine::instance().taylor_mode() > 0 &&
++                    i == MtkNpu890::Engine::instance().taylor_start()) {
++                    joint = MtkNpu890::npu_taylor_save(ctx->ggml_ctx, joint);
++                }
++#endif
+                 auto block = std::dynamic_pointer_cast<QwenImage21TransformerBlock>(blocks["transformer_blocks." + std::to_string(i)]);
+                 joint      = block->forward(ctx, joint, mod, pe, layout, masks);
++#ifdef SD_MEDIATEK_NPU890
++                if (MtkNpu890::Engine::instance().enabled() && MtkNpu890::Engine::instance().taylor_mode() > 0 &&
++                    i == MtkNpu890::Engine::instance().taylor_end()) {
++                    joint = MtkNpu890::npu_taylor_apply(ctx->ggml_ctx, joint);
++                }
++#endif
+                 sd::ggml_graph_cut::mark_graph_cut(joint, "qwen_image_2_1.transformer_blocks." + std::to_string(i), "joint");
+             }
+             joint      = ggml_ext_slice(ctx->ggml_ctx, joint, 1, layout.prefix_length, joint->ne[1]);
+@@ -311,6 +391,12 @@ namespace Qwen {
              model.init(params_ctx, weights, prefix);
          }
  
@@ -217,7 +238,7 @@ index 035deae..a662dfb 100644
              if (z.dim() == 4) {
                  input = z.unsqueeze(2);
 diff --git a/src/pipeline/image.cpp b/src/pipeline/image.cpp
-index 3ef5318..dac6477 100644
+index 3ef5318..2443582 100644
 --- a/src/pipeline/image.cpp
 +++ b/src/pipeline/image.cpp
 @@ -12,6 +12,9 @@
@@ -326,19 +347,189 @@ index 3ef5318..dac6477 100644
  
          ImageGenerationEmbeds embeds;
          embeds.img_uncond = std::move(img_uncond);
-@@ -865,6 +935,12 @@ namespace sd::pipeline {
+@@ -865,31 +935,157 @@ namespace sd::pipeline {
              sd->sampler_rng->manual_seed(cur_seed);
              sd::Tensor<float> noise = sd::randn_like<float>(latents.init_latent, sd->rng);
  
+-            sd::Tensor<float> x_0 = sd->sample(sd->diffusion_model,
+-                                               true,
+-                                               latents.init_latent,
+-                                               std::move(noise),
+-                                               embeds.cond,
+-                                               embeds.uncond,
+-                                               embeds.img_uncond,
+-                                               latents.control_image,
+-                                               request.control_strength,
+-                                               request.guidance,
+-                                               plan.eta,
+-                                               request.shifted_timestep,
+-                                               plan.sample_method,
+-                                               sd->is_flow_denoiser(),
+-                                               plan.extra_sample_args,
+-                                               plan.sigmas,
+-                                               latents.ref_latents,
+-                                               ref_image_params,
+-                                               latents.denoise_mask,
+-                                               sd::Tensor<float>(),
+-                                               1.f,
+-                                               0,
+-                                               static_cast<float>(request.fps),
+-                                               request.cache_params,
+-                                               true);
++            sd::Tensor<float> x_0;
 +#ifdef SD_MEDIATEK_NPU890
-+            {
-+                const int passes_per_step = (request.use_uncond ? 2 : 1) + (request.use_img_uncond ? 1 : 0);
++            const char* env_cas = getenv("SD_MTK_NPU_CASCADE");
++            const bool use_npu_cascade = (env_cas && atoi(env_cas) != 0 &&
++                                          MtkNpu890::Engine::instance().enabled() &&
++                                          sd->version == VERSION_QWEN_IMAGE_2_1 &&
++                                          sd_img_gen_params->init_image.data == nullptr &&
++                                          !request.hires.enabled &&
++                                          (request.width >= 768 || request.height >= 768));
++            const int passes_per_step = (request.use_uncond ? 2 : 1) + (request.use_img_uncond ? 1 : 0);
++            if (use_npu_cascade) {
++                const int half_w = std::max(512, (request.width / 2) & ~15);
++                const int half_h = std::max(512, (request.height / 2) & ~15);
++                const char* env_cb = getenv("SD_MTK_NPU_CASCADE_BASE");
++                const char* env_cr = getenv("SD_MTK_NPU_CASCADE_REFINE");
++                int base_steps   = (env_cb && env_cb[0]) ? atoi(env_cb) : std::min(plan.sample_steps, 4);
++                int refine_steps = (env_cr && env_cr[0]) ? atoi(env_cr) : (plan.sample_steps >= 6 ? 3 : 2);
++                if (base_steps < 2) base_steps = 2;
++                if (refine_steps < 1) refine_steps = 1;
++                if (refine_steps >= (int)plan.sigmas.size()) refine_steps = (int)plan.sigmas.size() - 1;
++
++                scheduler_t sched = (sd_img_gen_params->sample_params.scheduler == SCHEDULER_COUNT)
++                                        ? FLUX_SCHEDULER
++                                        : sd_img_gen_params->sample_params.scheduler;
++                std::vector<float> coarse_sigmas = sd->denoiser->get_sigmas(
++                    base_steps, sd->get_image_seq_len(half_h, half_w), sched, sd->version,
++                    sd_img_gen_params->sample_params.extra_sample_args);
++                std::vector<float> refine_sigmas(plan.sigmas.end() - (refine_steps + 1), plan.sigmas.end());
++
++                LOG_INFO("[MTK NPU 890] Progressive Latent Cascade: Phase1 %dx%d (%d steps) -> Bicubic Latent Upscale -> Phase2 %dx%d (%d steps, sigma0=%.3f)",
++                         half_w, half_h, base_steps, request.width, request.height, refine_steps, refine_sigmas[0]);
++
++                MtkNpu890::Engine::instance().set_ui_plan(base_steps + refine_steps, passes_per_step, base_steps, true);
++
++                sd::Tensor<float> coarse_init  = sd->generate_init_latent(half_w, half_h);
++                sd::Tensor<float> coarse_noise = sd::randn_like<float>(coarse_init, sd->rng);
++                sd::Tensor<float> coarse_mask  = sd::full<float>({half_w / request.vae_scale_factor, half_h / request.vae_scale_factor, 1, 1}, 1.f);
++
++                sd::Tensor<float> x_coarse = sd->sample(sd->diffusion_model,
++                                                        true,
++                                                        coarse_init,
++                                                        std::move(coarse_noise),
++                                                        embeds.cond,
++                                                        embeds.uncond,
++                                                        embeds.img_uncond,
++                                                        latents.control_image,
++                                                        request.control_strength,
++                                                        request.guidance,
++                                                        plan.eta,
++                                                        request.shifted_timestep,
++                                                        plan.sample_method,
++                                                        sd->is_flow_denoiser(),
++                                                        plan.extra_sample_args,
++                                                        coarse_sigmas,
++                                                        latents.ref_latents,
++                                                        ref_image_params,
++                                                        coarse_mask,
++                                                        sd::Tensor<float>(),
++                                                        1.f,
++                                                        0,
++                                                        static_cast<float>(request.fps),
++                                                        request.cache_params,
++                                                        true);
++                if (!x_coarse.empty()) {
++                    sd::Tensor<float> upscaled = sd::ops::interpolate(x_coarse,
++                                                                      latents.init_latent.shape(),
++                                                                      sd::ops::InterpolateMode::Bicubic,
++                                                                      false,
++                                                                      true);
++                    MtkNpu890::Engine::instance().set_ui_plan(base_steps + refine_steps, passes_per_step, refine_steps, false);
++                    x_0 = sd->sample(sd->diffusion_model,
++                                     true,
++                                     upscaled,
++                                     std::move(noise),
++                                     embeds.cond,
++                                     embeds.uncond,
++                                     embeds.img_uncond,
++                                     latents.control_image,
++                                     request.control_strength,
++                                     request.guidance,
++                                     plan.eta,
++                                     request.shifted_timestep,
++                                     plan.sample_method,
++                                     sd->is_flow_denoiser(),
++                                     plan.extra_sample_args,
++                                     refine_sigmas,
++                                     latents.ref_latents,
++                                     ref_image_params,
++                                     latents.denoise_mask,
++                                     sd::Tensor<float>(),
++                                     1.f,
++                                     0,
++                                     static_cast<float>(request.fps),
++                                     request.cache_params,
++                                     false);
++                }
++            } else {
 +                MtkNpu890::Engine::instance().set_ui_plan(plan.sample_steps, passes_per_step);
++                x_0 = sd->sample(sd->diffusion_model,
++                                 true,
++                                 latents.init_latent,
++                                 std::move(noise),
++                                 embeds.cond,
++                                 embeds.uncond,
++                                 embeds.img_uncond,
++                                 latents.control_image,
++                                 request.control_strength,
++                                 request.guidance,
++                                 plan.eta,
++                                 request.shifted_timestep,
++                                 plan.sample_method,
++                                 sd->is_flow_denoiser(),
++                                 plan.extra_sample_args,
++                                 plan.sigmas,
++                                 latents.ref_latents,
++                                 ref_image_params,
++                                 latents.denoise_mask,
++                                 sd::Tensor<float>(),
++                                 1.f,
++                                 0,
++                                 static_cast<float>(request.fps),
++                                 request.cache_params,
++                                 true);
 +            }
++#else
++            x_0 = sd->sample(sd->diffusion_model,
++                             true,
++                             latents.init_latent,
++                             std::move(noise),
++                             embeds.cond,
++                             embeds.uncond,
++                             embeds.img_uncond,
++                             latents.control_image,
++                             request.control_strength,
++                             request.guidance,
++                             plan.eta,
++                             request.shifted_timestep,
++                             plan.sample_method,
++                             sd->is_flow_denoiser(),
++                             plan.extra_sample_args,
++                             plan.sigmas,
++                             latents.ref_latents,
++                             ref_image_params,
++                             latents.denoise_mask,
++                             sd::Tensor<float>(),
++                             1.f,
++                             0,
++                             static_cast<float>(request.fps),
++                             request.cache_params,
++                             true);
 +#endif
-             sd::Tensor<float> x_0 = sd->sample(sd->diffusion_model,
-                                                true,
-                                                latents.init_latent,
+             int64_t sampling_end  = ggml_time_ms();
+             if (!x_0.empty()) {
+                 LOG_INFO("sampling completed, taking %.2fs", (sampling_end - sampling_start) * 1.0f / 1000);
 diff --git a/src/runtime/denoiser.hpp b/src/runtime/denoiser.hpp
 index 416859e..77bbe33 100644
 --- a/src/runtime/denoiser.hpp

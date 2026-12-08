@@ -143,7 +143,9 @@ public class GenerationService extends Service {
             int steps = cfg.optInt("steps", 8);
             double cfgScale = cfg.optDouble("cfg", 1.0);
             double shiftTerminal = cfg.optDouble("shiftTerminal", 0.0);
-            int boost = cfg.optInt("boost", 75);
+            int boost = cfg.optInt("boost", 100);
+            int taylorMode = cfg.optInt("taylorMode", 1);
+            boolean cascade = cfg.optBoolean("cascade", false);
             long seed = cfg.optLong("seed", -1);
             if (seed < 0) seed = Math.abs(new Random().nextInt(999999999)) + 1;
             String refImagePath = cfg.optString("refImagePath", "");
@@ -187,12 +189,6 @@ public class GenerationService extends Service {
             }
 
             List<String> cmd = new ArrayList<>();
-            File niceBin = new File("/system/bin/nice");
-            if (niceBin.exists() && niceBin.canExecute()) {
-                cmd.add("/system/bin/nice");
-                cmd.add("-n");
-                cmd.add("19");
-            }
             cmd.add(sdBin.getAbsolutePath());
             cmd.add("--diffusion-model"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen21_shell_i8.gguf");
             cmd.add("--vae"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen_image_2.1_vae_bf16.safetensors");
@@ -219,14 +215,22 @@ public class GenerationService extends Service {
             pb.redirectErrorStream(true);
             Map<String, String> env = pb.environment();
             env.put("LD_LIBRARY_PATH", nativeDir);
+            env.put("NEURON_PREFER_TURBO_BOOST", "3");
             env.put("SD_MTK_NPU_DLA_DIR", dlaDir);
             env.put("SD_MTK_NPU_ATTN_DIR", TelemetryHelper.MODEL_BASE_DIR + "/attn_dla");
             env.put("SD_MTK_NPU_VAE_DIR", TelemetryHelper.MODEL_BASE_DIR + "/vae_dla");
             env.put("SD_MTK_NPU_LIB", neuronLib.getAbsolutePath());
             env.put("SD_MTK_NPU_COND_CACHE", cacheDir.getAbsolutePath());
             env.put("SD_MTK_NPU_PIN_LAYERS", "0");
-            env.put("SD_MTK_NPU_PREFETCH", "2");
+            env.put("SD_MTK_NPU_PIN_ANCHORS", "0");
+            env.put("SD_MTK_NPU_PREFETCH", "4");
             env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
+            env.put("SD_MTK_NPU_DEADLINE", "1");
+            env.put("SD_MTK_NPU_TAYLOR", String.valueOf(taylorMode));
+            env.put("SD_MTK_NPU_TAYLOR_GAMMA", "0.50");
+            if (cascade && (width >= 768 || height >= 768) && refImagePath.isEmpty()) {
+                env.put("SD_MTK_NPU_CASCADE", "1");
+            }
             if (shiftTerminal > 0.0001) {
                 env.put("SD_MTK_NPU_SHIFT_TERMINAL", String.format(Locale.US, "%.4f", shiftTerminal));
             }
@@ -322,7 +326,7 @@ public class GenerationService extends Service {
                             if (donePasses > 0.15) {
                                 secPerPass = diffElapsed / donePasses;
                                 double remPasses = Math.max(0.0, totalPasses - donePasses);
-                                double vaeEst = (width >= 1024 ? 38.0 : (width >= 768 ? 18.0 : 5.5));
+                                double vaeEst = (width >= 1024 ? 18.6 : (width >= 768 ? 14.0 : 4.8));
                                 etaSec = remPasses * secPerPass + vaeEst;
                             }
 
@@ -350,7 +354,7 @@ public class GenerationService extends Service {
                             if (pct > 88) pct = 88;
                             double diffElapsed = diffStartMs > 0 ? (System.currentTimeMillis() - diffStartMs) / 1000.0 : 0.0;
                             secPerPass = diffElapsed / Math.max(1.0, curPass);
-                            double vaeEst = (width >= 1024 ? 38.0 : (width >= 768 ? 18.0 : 5.5));
+                            double vaeEst = (width >= 1024 ? 18.6 : (width >= 768 ? 14.0 : 4.8));
                             double etaSec = Math.max(0.0, totalPasses - curPass) * secPerPass + vaeEst;
 
                             JSONObject u = baseState(prompt, modelId, width, height, steps, cfgScale, seed, tStart);

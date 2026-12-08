@@ -75,23 +75,32 @@ public class TelemetryHelper {
 
             JSONArray models = new JSONArray();
             addModelIfPresent(models, "ultra8", "Qwen 2.1 Omni · Ultra 8-Step",
-                    "Best Anatomy (72.9) · 8 steps · CFG 1.0",
+                    "Quad-Core MDLA 5.5 · Best Anatomy (72.9) · 8st",
                     MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
             addModelIfPresent(models, "base", "Qwen 2.1 Omni · Studio Base",
                     "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
                     MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
             addModelIfPresent(models, "turbo4", "Qwen 2.1 Omni · Fast 4-Step",
-                    "Fast Preview · 4 steps · CFG 1.0",
+                    "Quad-Core MDLA 5.5 · Ultra-Fast Preview · 4st",
                     MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
             o.put("models", models);
 
             int maxAttnS = 0;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists()) maxAttnS = 1152;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h8.dla").exists()) maxAttnS = 2560;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k3328_h8.dla").exists()) maxAttnS = 3328;
-            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k4352_h8.dla").exists()) maxAttnS = 4352;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_1152.dla").exists()) maxAttnS = 1152;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h8.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k2560_h16.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q512_2560.dla").exists()) maxAttnS = 2560;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k3328_h8.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_q560_k3360_h32.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q560_3360.dla").exists()) maxAttnS = 3360;
+            if (new File(MODEL_BASE_DIR + "/attn_dla/attn_q512_k4352_h8.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_q1088_k4352_h32.dla").exists() ||
+                new File(MODEL_BASE_DIR + "/attn_dla/attn_1c_h8_q1088_4352.dla").exists()) maxAttnS = 4352;
             o.put("maxAttnS", maxAttnS);
             o.put("hasVae", new File(MODEL_BASE_DIR + "/vae_dla/vae_s4.dla").exists());
+            o.put("hasVae576", new File(MODEL_BASE_DIR + "/vae_576_1c_dla/vae_s4.dla").exists() ||
+                               new File(MODEL_BASE_DIR + "/vae_576_dla/vae_s4.dla").exists());
         } catch (Throwable ignored) {}
         return o;
     }

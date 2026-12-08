@@ -330,10 +330,11 @@ struct GraphBuilder {
         uint32_t mi[1] = {in_id}, mo[1] = {out_id};
         CHECK(NeuronModel_identifyInputsAndOutputs(m, 1, mi, 1, mo));
         CHECK(NeuronModel_finish(m));
-        const char* opts = "--arch=mdla5.5 --l1-size-kb=7168 --num-mdla=4 --mdla-multicore-barrier=0 --mdla-not-preemptable-scenario --opt=3 --opt-bw";
+        const char* opts = "--arch=mdla5.5 --l1-size-kb=7168 --num-mdla=1 --opt=3 --opt-aggressive --mdla-auto-pipeline";
         NeuronCompilation* c = nullptr;
         CHECK(NeuronCompilation_createV2(m, COMPILATION_TYPE_NORMAL, opts, &c));
-        CHECK(NeuronCompilation_setPreference(c, NEURON_PREFER_SUSTAINED_SPEED));
+        CHECK(NeuronCompilation_setPreference(c, NEURON_PREFER_TURBO_BOOST));
+        CHECK(NeuronCompilation_setPriority(c, NEURON_PRIORITY_HIGH));
         CHECK(NeuronCompilation_finish(c));
         size_t sz = 0;
         CHECK(NeuronCompilation_getCompiledNetworkSize(c, &sz));
@@ -350,94 +351,90 @@ struct GraphBuilder {
 
 int main(int argc, char** argv) {
     if (argc < 4) {
-        fprintf(stderr, "Usage: %s <weights.bin> <stage: s0a|s0b|s1|s2|s3|s4> <out.dla>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <weights.bin> <stage: s0a|s0b|s1|s2|s3|s4> <out.dla> [latent_tile=32|36]\n", argv[0]);
         return 1;
     }
     WeightBank wb;
     wb.load(argv[1]);
     std::string stage = argv[2];
     const char* out_path = argv[3];
+    const uint32_t L0 = (argc >= 5) ? (uint32_t)atoi(argv[4]) : 32;
+    const uint32_t L1 = L0 * 2, L2 = L0 * 4, L3 = L0 * 8, L4 = L0 * 16;
 
     GraphBuilder gb;
     uint32_t x = 0, y = 0;
     if (stage == "s0a") {
-        // [1, 32, 32, 64] -> conv2 -> conv1 -> mid.0 -> mid.1 (attn) -> mid.2 -> [1, 32, 32, 1152]
-        x = gb.add_tensor_f16({1, 32, 32, 64});
-        y = gb.op_conv2d(x, 32, 32, 64, 64, wb.get("conv2.weight"), wb.get("conv2.bias"));
-        y = gb.op_conv2d(y, 32, 32, 64, 1152, wb.get("decoder.conv1.weight"), wb.get("decoder.conv1.bias"));
-        y = gb.op_resblock(y, 32, 32, 1152, 1152, "decoder.middle.0", wb);
-        y = gb.op_attention(y, 32, 32, 1152, "decoder.middle.1", wb);
-        y = gb.op_resblock(y, 32, 32, 1152, 1152, "decoder.middle.2", wb);
+        x = gb.add_tensor_f16({1, L0, L0, 64});
+        y = gb.op_conv2d(x, L0, L0, 64, 64, wb.get("conv2.weight"), wb.get("conv2.bias"));
+        y = gb.op_conv2d(y, L0, L0, 64, 1152, wb.get("decoder.conv1.weight"), wb.get("decoder.conv1.bias"));
+        y = gb.op_resblock(y, L0, L0, 1152, 1152, "decoder.middle.0", wb);
+        y = gb.op_attention(y, L0, L0, 1152, "decoder.middle.1", wb);
+        y = gb.op_resblock(y, L0, L0, 1152, 1152, "decoder.middle.2", wb);
     } else if (stage == "s0b") {
-        // upsamples.0: [1, 32, 32, 1152] (S=1) -> [1, 64, 64, 1152] (S=1/4)
         const float S_cur = 1.0f, S_nxt = 0.25f, ratio = S_nxt / S_cur;
-        x = gb.add_tensor_f16({1, 32, 32, 1152});
-        y = gb.op_resblock(x, 32, 32, 1152, 1152, "decoder.upsamples.0.upsamples.0", wb, S_cur);
-        y = gb.op_resblock(y, 32, 32, 1152, 1152, "decoder.upsamples.0.upsamples.1", wb, S_cur);
-        y = gb.op_resblock(y, 32, 32, 1152, 1152, "decoder.upsamples.0.upsamples.2", wb, S_cur);
-        y = gb.op_resize_nearest(y, 64, 64, 1152);
-        y = gb.op_conv2d(y, 64, 64, 1152, 1152, wb.get("decoder.upsamples.0.upsamples.3.resample.1.weight"),
+        x = gb.add_tensor_f16({1, L0, L0, 1152});
+        y = gb.op_resblock(x, L0, L0, 1152, 1152, "decoder.upsamples.0.upsamples.0", wb, S_cur);
+        y = gb.op_resblock(y, L0, L0, 1152, 1152, "decoder.upsamples.0.upsamples.1", wb, S_cur);
+        y = gb.op_resblock(y, L0, L0, 1152, 1152, "decoder.upsamples.0.upsamples.2", wb, S_cur);
+        y = gb.op_resize_nearest(y, L1, L1, 1152);
+        y = gb.op_conv2d(y, L1, L1, 1152, 1152, wb.get("decoder.upsamples.0.upsamples.3.resample.1.weight"),
                          wb.get("decoder.upsamples.0.upsamples.3.resample.1.bias"), S_cur);
         uint32_t rsc = gb.add_const_f16_scalar_tensor(ratio);
-        y = gb.op_mul(y, rsc, {1, 64, 64, 1152});
-        uint32_t sc = gb.op_dupup3d(x, 32, 32, 1152, 1152, 2);
-        sc = gb.op_mul(sc, rsc, {1, 64, 64, 1152});
-        y = gb.op_add(y, sc, {1, 64, 64, 1152});
+        y = gb.op_mul(y, rsc, {1, L1, L1, 1152});
+        uint32_t sc = gb.op_dupup3d(x, L0, L0, 1152, 1152, 2);
+        sc = gb.op_mul(sc, rsc, {1, L1, L1, 1152});
+        y = gb.op_add(y, sc, {1, L1, L1, 1152});
     } else if (stage == "s1") {
-        // upsamples.1: [1, 64, 64, 1152] (S=1/4) -> [1, 128, 128, 1152] (S=1/16)
         const float S_cur = 0.25f, S_nxt = 1.0f / 16.0f, ratio = S_nxt / S_cur;
-        x = gb.add_tensor_f16({1, 64, 64, 1152});
-        y = gb.op_resblock(x, 64, 64, 1152, 1152, "decoder.upsamples.1.upsamples.0", wb, S_cur);
-        y = gb.op_resblock(y, 64, 64, 1152, 1152, "decoder.upsamples.1.upsamples.1", wb, S_cur);
-        y = gb.op_resblock(y, 64, 64, 1152, 1152, "decoder.upsamples.1.upsamples.2", wb, S_cur);
-        y = gb.op_resize_nearest(y, 128, 128, 1152);
-        y = gb.op_conv2d(y, 128, 128, 1152, 1152, wb.get("decoder.upsamples.1.upsamples.3.resample.1.weight"),
+        x = gb.add_tensor_f16({1, L1, L1, 1152});
+        y = gb.op_resblock(x, L1, L1, 1152, 1152, "decoder.upsamples.1.upsamples.0", wb, S_cur);
+        y = gb.op_resblock(y, L1, L1, 1152, 1152, "decoder.upsamples.1.upsamples.1", wb, S_cur);
+        y = gb.op_resblock(y, L1, L1, 1152, 1152, "decoder.upsamples.1.upsamples.2", wb, S_cur);
+        y = gb.op_resize_nearest(y, L2, L2, 1152);
+        y = gb.op_conv2d(y, L2, L2, 1152, 1152, wb.get("decoder.upsamples.1.upsamples.3.resample.1.weight"),
                          wb.get("decoder.upsamples.1.upsamples.3.resample.1.bias"), S_cur);
         uint32_t rsc = gb.add_const_f16_scalar_tensor(ratio);
-        y = gb.op_mul(y, rsc, {1, 128, 128, 1152});
-        uint32_t sc = gb.op_dupup3d(x, 64, 64, 1152, 1152, 2);
-        sc = gb.op_mul(sc, rsc, {1, 128, 128, 1152});
-        y = gb.op_add(y, sc, {1, 128, 128, 1152});
+        y = gb.op_mul(y, rsc, {1, L2, L2, 1152});
+        uint32_t sc = gb.op_dupup3d(x, L1, L1, 1152, 1152, 2);
+        sc = gb.op_mul(sc, rsc, {1, L2, L2, 1152});
+        y = gb.op_add(y, sc, {1, L2, L2, 1152});
     } else if (stage == "s2") {
-        // upsamples.2: [1, 128, 128, 1152] (S=1/16) -> [1, 256, 256, 576] (S=1/256)
         const float S_cur = 1.0f / 16.0f, S_nxt = 1.0f / 256.0f, ratio = S_nxt / S_cur;
-        x = gb.add_tensor_f16({1, 128, 128, 1152});
-        y = gb.op_resblock(x, 128, 128, 1152, 576, "decoder.upsamples.2.upsamples.0", wb, S_cur);
-        y = gb.op_resblock(y, 128, 128, 576, 576, "decoder.upsamples.2.upsamples.1", wb, S_cur);
-        y = gb.op_resblock(y, 128, 128, 576, 576, "decoder.upsamples.2.upsamples.2", wb, S_cur);
-        y = gb.op_resize_nearest(y, 256, 256, 576);
-        y = gb.op_conv2d(y, 256, 256, 576, 576, wb.get("decoder.upsamples.2.upsamples.3.resample.1.weight"),
+        x = gb.add_tensor_f16({1, L2, L2, 1152});
+        y = gb.op_resblock(x, L2, L2, 1152, 576, "decoder.upsamples.2.upsamples.0", wb, S_cur);
+        y = gb.op_resblock(y, L2, L2, 576, 576, "decoder.upsamples.2.upsamples.1", wb, S_cur);
+        y = gb.op_resblock(y, L2, L2, 576, 576, "decoder.upsamples.2.upsamples.2", wb, S_cur);
+        y = gb.op_resize_nearest(y, L3, L3, 576);
+        y = gb.op_conv2d(y, L3, L3, 576, 576, wb.get("decoder.upsamples.2.upsamples.3.resample.1.weight"),
                          wb.get("decoder.upsamples.2.upsamples.3.resample.1.bias"), S_cur);
         uint32_t rsc = gb.add_const_f16_scalar_tensor(ratio);
-        y = gb.op_mul(y, rsc, {1, 256, 256, 576});
-        uint32_t sc = gb.op_dupup3d(x, 128, 128, 1152, 576, 2);
-        sc = gb.op_mul(sc, rsc, {1, 256, 256, 576});
-        y = gb.op_add(y, sc, {1, 256, 256, 576});
+        y = gb.op_mul(y, rsc, {1, L3, L3, 576});
+        uint32_t sc = gb.op_dupup3d(x, L2, L2, 1152, 576, 2);
+        sc = gb.op_mul(sc, rsc, {1, L3, L3, 576});
+        y = gb.op_add(y, sc, {1, L3, L3, 576});
     } else if (stage == "s3") {
-        // upsamples.3: [1, 256, 256, 576] (S=1/256) -> [1, 512, 512, 288] (S=1/2048)
         const float S_cur = 1.0f / 256.0f, S_nxt = 1.0f / 2048.0f, ratio = S_nxt / S_cur;
-        x = gb.add_tensor_f16({1, 256, 256, 576});
-        y = gb.op_resblock(x, 256, 256, 576, 288, "decoder.upsamples.3.upsamples.0", wb, S_cur);
-        y = gb.op_resblock(y, 256, 256, 288, 288, "decoder.upsamples.3.upsamples.1", wb, S_cur);
-        y = gb.op_resblock(y, 256, 256, 288, 288, "decoder.upsamples.3.upsamples.2", wb, S_cur);
-        y = gb.op_resize_nearest(y, 512, 512, 288);
-        y = gb.op_conv2d(y, 512, 512, 288, 288, wb.get("decoder.upsamples.3.upsamples.3.resample.1.weight"),
+        x = gb.add_tensor_f16({1, L3, L3, 576});
+        y = gb.op_resblock(x, L3, L3, 576, 288, "decoder.upsamples.3.upsamples.0", wb, S_cur);
+        y = gb.op_resblock(y, L3, L3, 288, 288, "decoder.upsamples.3.upsamples.1", wb, S_cur);
+        y = gb.op_resblock(y, L3, L3, 288, 288, "decoder.upsamples.3.upsamples.2", wb, S_cur);
+        y = gb.op_resize_nearest(y, L4, L4, 288);
+        y = gb.op_conv2d(y, L4, L4, 288, 288, wb.get("decoder.upsamples.3.upsamples.3.resample.1.weight"),
                          wb.get("decoder.upsamples.3.upsamples.3.resample.1.bias"), S_cur);
         uint32_t rsc = gb.add_const_f16_scalar_tensor(ratio);
-        y = gb.op_mul(y, rsc, {1, 512, 512, 288});
-        uint32_t sc = gb.op_dupup3d(x, 256, 256, 576, 288, 1);
-        sc = gb.op_mul(sc, rsc, {1, 512, 512, 288});
-        y = gb.op_add(y, sc, {1, 512, 512, 288});
+        y = gb.op_mul(y, rsc, {1, L4, L4, 288});
+        uint32_t sc = gb.op_dupup3d(x, L3, L3, 576, 288, 1);
+        sc = gb.op_mul(sc, rsc, {1, L4, L4, 288});
+        y = gb.op_add(y, sc, {1, L4, L4, 288});
     } else if (stage == "s4") {
-        // upsamples.4 + head: [1, 512, 512, 288] (S=1/2048) -> head RMSNorm auto-cancels S -> [1, 512, 512, 4] (unscaled!)
         const float S_cur = 1.0f / 2048.0f;
-        x = gb.add_tensor_f16({1, 512, 512, 288});
-        y = gb.op_resblock(x, 512, 512, 288, 144, "decoder.upsamples.4.upsamples.0", wb, S_cur);
-        y = gb.op_resblock(y, 512, 512, 144, 144, "decoder.upsamples.4.upsamples.1", wb, S_cur);
-        y = gb.op_resblock(y, 512, 512, 144, 144, "decoder.upsamples.4.upsamples.2", wb, S_cur);
-        y = gb.op_rmsnorm(y, 512, 512, 144, wb.get("decoder.head.0.gamma"));
-        y = gb.op_silu(y, {1, 512, 512, 144});
-        y = gb.op_conv2d(y, 512, 512, 144, 4, wb.get("decoder.head.2.weight"), wb.get("decoder.head.2.bias"));
+        x = gb.add_tensor_f16({1, L4, L4, 288});
+        y = gb.op_resblock(x, L4, L4, 288, 144, "decoder.upsamples.4.upsamples.0", wb, S_cur);
+        y = gb.op_resblock(y, L4, L4, 144, 144, "decoder.upsamples.4.upsamples.1", wb, S_cur);
+        y = gb.op_resblock(y, L4, L4, 144, 144, "decoder.upsamples.4.upsamples.2", wb, S_cur);
+        y = gb.op_rmsnorm(y, L4, L4, 144, wb.get("decoder.head.0.gamma"));
+        y = gb.op_silu(y, {1, L4, L4, 144});
+        y = gb.op_conv2d(y, L4, L4, 144, 4, wb.get("decoder.head.2.weight"), wb.get("decoder.head.2.bias"));
     } else {
         fprintf(stderr, "Unknown stage %s\n", stage.c_str());
         return 1;

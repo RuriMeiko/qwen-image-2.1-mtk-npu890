@@ -46,7 +46,9 @@ def main():
     ap.add_argument("--vae", required=True, help="Path to qwen_image_2.1_vae_bf16.safetensors")
     ap.add_argument("--compiler", required=True, help="Path to compiled compile_vae_dla binary")
     ap.add_argument("--sdk-lib", required=True, help="Path to MediaTek host/lib containing libneuron_adapter.so")
-    ap.add_argument("--out-dir", required=True, help="Output directory for vae_dla/")
+    ap.add_argument("--out-dir", required=True, help="Output directory for vae_dla/ or vae_576_dla/")
+    ap.add_argument("--tile-latent", type=int, default=32, choices=[32, 36],
+                    help="Latent tile size: 32 (512x512, 1 tile at 512px) or 36 (576x576, 4 tiles at 1K!)")
     args = ap.parse_args()
 
     os.makedirs(args.out_dir, exist_ok=True)
@@ -58,7 +60,7 @@ def main():
     env["LD_LIBRARY_PATH"] = f"{args.sdk_lib}:" + env.get("LD_LIBRARY_PATH", "")
     for st in ("s0a", "s0b", "s1", "s2", "s3", "s4"):
         out_dla = os.path.join(args.out_dir, f"vae_{st}.dla")
-        r = subprocess.run([args.compiler, wbin, st, out_dla], env=env)
+        r = subprocess.run([args.compiler, wbin, st, out_dla, str(args.tile_latent)], env=env)
         if r.returncode != 0:
             sys.exit(r.returncode)
     os.remove(wbin)
