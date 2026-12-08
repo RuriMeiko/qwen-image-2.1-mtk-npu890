@@ -1,3 +1,9 @@
+diff --git a/examples/server/frontend b/examples/server/frontend
+--- a/examples/server/frontend
++++ b/examples/server/frontend
+@@ -1 +1 @@
+-Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8
++Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8-dirty
 diff --git a/src/model/diffusion/qwen_image_2_1.hpp b/src/model/diffusion/qwen_image_2_1.hpp
 index cb04405..6685b10 100644
 --- a/src/model/diffusion/qwen_image_2_1.hpp

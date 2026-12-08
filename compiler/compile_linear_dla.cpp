@@ -1,8 +1,7 @@
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
-#include <string.h>
-#include <time.h>
+#include <cstdio>
+#include <cstdlib>
+#include <cstdint>
+#include <cstring>
 #include "neuron/api/NeuronAdapter.h"
 
 #define CHECK(expr) do { \
@@ -13,11 +12,13 @@
     } \
 } while (0)
 
-// Compile a single pure-linear 1x1 CONV_2D (16A4W) for MediaTek MT6991 (MDLA 5.5)
-// Usage: compile_linear_dla <out.dla> <H> <W> <Cin> <Cout> <wq_i8.bin> <wscales_f32.bin> <s_out_f32>
+// Compile a single pure-linear 1x1 CONV_2D for MediaTek MT6991 (MDLA 5.5):
+//   mode = 4 (16A4W_o16): QUANT16_SYMM x QUANT4_ASYMM_SIGNED_PER_CHANNEL -> QUANT16_SYMM
+//   mode = 8 (8A8W_o16) : QUANT8_ASYMM_SIGNED x QUANT8_SYMM_PER_CHANNEL -> QUANT16_SYMM (2x faster & BF16-grade!)
+// Usage: compile_linear_dla <out.dla> <H> <W> <Cin> <Cout> <wq_i8.bin> <wscales_f32.bin> <s_out_f32> [bits=4|8]
 int main(int argc, char** argv) {
     if (argc < 9) {
-        fprintf(stderr, "Usage: %s <out.dla> <H> <W> <Cin> <Cout> <wq_i8.bin> <wscales_f32.bin> <s_out>\n", argv[0]);
+        fprintf(stderr, "Usage: %s <out.dla> <H> <W> <Cin> <Cout> <wq_i8.bin> <wscales_f32.bin> <s_out> [bits=4|8]\n", argv[0]);
         return 1;
     }
     const char* out_path = argv[1];
@@ -28,7 +29,8 @@ int main(int argc, char** argv) {
     const char* wq_path = argv[6];
     const char* sc_path = argv[7];
     float s_out = (float)atof(argv[8]);
-    float s_in = 1.0f / 32767.0f;
+    int bits = (argc >= 10) ? atoi(argv[9]) : 4;
+    if (bits != 4 && bits != 8) { fprintf(stderr, "bits must be 4 or 8\n"); return 1; }
 
     size_t w_count = (size_t)Cout * Cin;
     int8_t* wq = (int8_t*)malloc(w_count);
@@ -44,7 +46,7 @@ int main(int argc, char** argv) {
     if (!fs || fread(scales, sizeof(float), Cout, fs) != Cout) { fprintf(stderr, "read scales failed\n"); return 1; }
     fclose(fs);
 
-    NeuronModel* model = NULL;
+    NeuronModel* model = nullptr;
     CHECK(NeuronModel_create(&model));
 
     uint32_t x_dims[4] = {1, H, W, Cin};
@@ -52,10 +54,14 @@ int main(int argc, char** argv) {
     uint32_t b_dims[1] = {Cout};
     uint32_t y_dims[4] = {1, H, W, Cout};
 
-    NeuronOperandType tx = { NEURON_TENSOR_QUANT16_SYMM, 4, x_dims, s_in, 0 };
-    NeuronOperandType tw = { NEURON_TENSOR_QUANT4_ASYMM_SIGNED_PER_CHANNEL, 4, w_dims, 0.0f, 0 };
+    NeuronOperandType tx = (bits == 8)
+        ? NeuronOperandType{ NEURON_TENSOR_QUANT8_ASYMM_SIGNED, 4, x_dims, 1.0f / 127.0f, 0 }
+        : NeuronOperandType{ NEURON_TENSOR_QUANT16_SYMM,        4, x_dims, 1.0f / 32767.0f, 0 };
+    NeuronOperandType tw = (bits == 8)
+        ? NeuronOperandType{ NEURON_TENSOR_QUANT8_SYMM_PER_CHANNEL,        4, w_dims, 0.0f, 0 }
+        : NeuronOperandType{ NEURON_TENSOR_QUANT4_ASYMM_SIGNED_PER_CHANNEL, 4, w_dims, 0.0f, 0 };
     NeuronOperandType tb = { NEURON_TENSOR_INT32, 1, b_dims, 0.0f, 0 };
-    NeuronOperandType ti = { NEURON_INT32, 0, NULL, 0.0f, 0 };
+    NeuronOperandType ti = { NEURON_INT32, 0, nullptr, 0.0f, 0 };
     NeuronOperandType ty = { NEURON_TENSOR_QUANT16_SYMM, 4, y_dims, s_out, 0 };
 
     CHECK(NeuronModel_addOperand(model, &tx)); // 0
@@ -64,8 +70,13 @@ int main(int argc, char** argv) {
     for (int k = 0; k < 7; k++) CHECK(NeuronModel_addOperand(model, &ti)); // 3..9
     CHECK(NeuronModel_addOperand(model, &ty)); // 10
 
-    NeuronPerChannelQuantParams qp = { 0, Cout, scales, Cout, zps };
-    CHECK(NeuronModel_setOperandPerChannelQuantParams(model, 1, &qp));
+    if (bits == 8) {
+        NeuronSymmPerChannelQuantParams qp = { 0, Cout, scales };
+        CHECK(NeuronModel_setOperandSymmPerChannelQuantParams(model, 1, &qp));
+    } else {
+        NeuronPerChannelQuantParams qp = { 0, Cout, scales, Cout, zps };
+        CHECK(NeuronModel_setOperandPerChannelQuantParams(model, 1, &qp));
+    }
     CHECK(NeuronModel_setOperandValue(model, 1, wq, w_count));
     CHECK(NeuronModel_setOperandValue(model, 2, bias, (size_t)Cout * sizeof(int32_t)));
 
@@ -85,7 +96,7 @@ int main(int argc, char** argv) {
     CHECK(NeuronModel_finish(model));
 
     const char* opts = "--arch=mdla5.5 --l1-size-kb=7168 --num-mdla=4 --mdla-multicore-barrier=0 --mdla-not-preemptable-scenario --opt=3 --opt-bw";
-    NeuronCompilation* comp = NULL;
+    NeuronCompilation* comp = nullptr;
     CHECK(NeuronCompilation_createV2(model, COMPILATION_TYPE_NORMAL, opts, &comp));
     CHECK(NeuronCompilation_setPreference(comp, NEURON_PREFER_SUSTAINED_SPEED));
     CHECK(NeuronCompilation_finish(comp));

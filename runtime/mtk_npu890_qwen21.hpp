@@ -142,6 +142,30 @@ static inline void quant_f32_to_i16_neon(const float* src, int16_t* dst, size_t 
     }
 }
 
+static inline void quant_f32_to_i8_neon(const float* src, int8_t* dst, size_t n, float inv_scale) {
+    size_t i = 0;
+#if defined(__ARM_NEON) || defined(__aarch64__)
+    float32x4_t vs = vdupq_n_f32(inv_scale);
+    int32x4_t vmin = vdupq_n_s32(-127);
+    int32x4_t vmax = vdupq_n_s32(127);
+    for (; i + 16 <= n; i += 16) {
+        int32x4_t q0 = vmaxq_s32(vmin, vminq_s32(vmax, vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + i),      vs))));
+        int32x4_t q1 = vmaxq_s32(vmin, vminq_s32(vmax, vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + i + 4),  vs))));
+        int32x4_t q2 = vmaxq_s32(vmin, vminq_s32(vmax, vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + i + 8),  vs))));
+        int32x4_t q3 = vmaxq_s32(vmin, vminq_s32(vmax, vcvtnq_s32_f32(vmulq_f32(vld1q_f32(src + i + 12), vs))));
+        int16x8_t s01 = vcombine_s16(vqmovn_s32(q0), vqmovn_s32(q1));
+        int16x8_t s23 = vcombine_s16(vqmovn_s32(q2), vqmovn_s32(q3));
+        vst1q_s8(dst + i, vcombine_s8(vqmovn_s16(s01), vqmovn_s16(s23)));
+    }
+#endif
+    for (; i < n; ++i) {
+        int32_t q = (int32_t)lrintf(src[i] * inv_scale);
+        if (q > 127) q = 127;
+        else if (q < -127) q = -127;
+        dst[i] = (int8_t)q;
+    }
+}
+
 static inline void dequant_i16_to_f32_neon(const int16_t* src, float* dst, size_t n, float scale) {
     size_t i = 0;
 #if defined(__ARM_NEON) || defined(__aarch64__)
@@ -284,6 +308,7 @@ public:
         for (int a = 0; a < 2; ++a) free_slot(attn_slots[a], freed);
         cur_stream_layer = -1;
         prefetched_layer = -1;
+        std::vector<int8_t>().swap(in_i8);
         std::vector<int16_t>().swap(in_i16);
         std::vector<int16_t>().swap(out_i16);
         std::vector<float>().swap(row_alphas);
@@ -330,7 +355,7 @@ public:
                 total_load_ms += (now_ms() - tl0);
                 if (prefetched_layer == L) prefetched_layer = -1;
 
-                if (use_prefetch && L + 1 < 32 && (L + 1) >= pin_layers) {
+                if (prefetch_threads > 0 && L + 1 < 32 && (L + 1) >= pin_layers) {
                     start_prefetch_locked(L + 1);
                 }
             }
@@ -342,7 +367,11 @@ public:
             }
             const size_t in_chunk_elems  = (size_t)chunk_size * Cin;
             const size_t out_chunk_elems = (size_t)chunk_size * Cout;
-            if (in_i16.size() < in_chunk_elems)      in_i16.resize(in_chunk_elems);
+            if (input_i8) {
+                if (in_i8.size() < in_chunk_elems) in_i8.resize(in_chunk_elems);
+            } else {
+                if (in_i16.size() < in_chunk_elems) in_i16.resize(in_chunk_elems);
+            }
             if (out_i16.size() < out_chunk_elems)    out_i16.resize(out_chunk_elems);
             if ((int)row_alphas.size() < chunk_size) row_alphas.resize(chunk_size);
         }
@@ -362,21 +391,35 @@ public:
             const int r1 = (n_tok * (ith + 1)) / nth;
 
             double t0 = (ith == 0) ? now_ms() : 0.0;
-            for (int r = r0; r < r1; ++r) {
-                const float* row_src = (const float*)(src_base + (size_t)(tok + r) * src_nb1);
-                float alpha = find_absmax_neon(row_src, (size_t)Cin);
-                row_alphas[r] = alpha;
-                quant_f32_to_i16_neon(row_src, in_i16.data() + (size_t)r * Cin, (size_t)Cin, 32767.0f / alpha);
-            }
-            if (ith == 0 && n_tok < chunk_size) {
-                memset(in_i16.data() + (size_t)n_tok * Cin, 0, (size_t)(chunk_size - n_tok) * Cin * sizeof(int16_t));
+            if (input_i8) {
+                for (int r = r0; r < r1; ++r) {
+                    const float* row_src = (const float*)(src_base + (size_t)(tok + r) * src_nb1);
+                    float alpha = find_absmax_neon(row_src, (size_t)Cin);
+                    row_alphas[r] = alpha;
+                    quant_f32_to_i8_neon(row_src, in_i8.data() + (size_t)r * Cin, (size_t)Cin, 127.0f / alpha);
+                }
+                if (ith == 0 && n_tok < chunk_size) {
+                    memset(in_i8.data() + (size_t)n_tok * Cin, 0, (size_t)(chunk_size - n_tok) * Cin * sizeof(int8_t));
+                }
+            } else {
+                for (int r = r0; r < r1; ++r) {
+                    const float* row_src = (const float*)(src_base + (size_t)(tok + r) * src_nb1);
+                    float alpha = find_absmax_neon(row_src, (size_t)Cin);
+                    row_alphas[r] = alpha;
+                    quant_f32_to_i16_neon(row_src, in_i16.data() + (size_t)r * Cin, (size_t)Cin, 32767.0f / alpha);
+                }
+                if (ith == 0 && n_tok < chunk_size) {
+                    memset(in_i16.data() + (size_t)n_tok * Cin, 0, (size_t)(chunk_size - n_tok) * Cin * sizeof(int16_t));
+                }
             }
             lin_bar.wait(nth);
 
             double t1 = 0.0, t2 = 0.0;
             if (ith == 0) {
                 t1 = now_ms();
-                int err = fn_exec_set_in(slot.exec, 0, nullptr, in_i16.data(), in_chunk_elems * sizeof(int16_t));
+                int err = input_i8
+                    ? fn_exec_set_in(slot.exec, 0, nullptr, in_i8.data(), in_chunk_elems * sizeof(int8_t))
+                    : fn_exec_set_in(slot.exec, 0, nullptr, in_i16.data(), in_chunk_elems * sizeof(int16_t));
                 if (err == 0) err = fn_exec_set_out(slot.exec, 0, nullptr, out_i16.data(), out_chunk_elems * sizeof(int16_t));
                 if (err == 0) err = fn_exec_compute(slot.exec);
                 if (err != 0) {
@@ -648,18 +691,34 @@ private:
     ~Engine() { release_all(); if (dl_handle) dlclose(dl_handle); }
 
     void wait_prefetch() {
-        if (prefetch_thread.joinable()) prefetch_thread.join();
+        if (prefetch_t0.joinable()) prefetch_t0.join();
+        if (prefetch_t1.joinable()) prefetch_t1.join();
     }
 
     void start_prefetch_locked(int next_L) {
-        if (prefetch_thread.joinable()) prefetch_thread.join();
+        wait_prefetch();
         bool all_loaded = true;
         for (int k = 0; k < 4; ++k) if (!slots[next_L * 4 + k].loaded) all_loaded = false;
         if (all_loaded) return;
         prefetched_layer = next_L;
-        prefetch_thread = std::thread([this, next_L]() {
-            for (int k = 0; k < 4; ++k) load_slot_file(next_L, k, slots[next_L * 4 + k]);
-        });
+        if (prefetch_threads >= 2) {
+            // Balanced split: gp (~96 MB) on thread 0 vs qkv+out+down (~112 MB) on thread 1
+            prefetch_t0 = std::thread([this, next_L]() {
+                if (!slots[next_L * 4 + 2].loaded) load_slot_file(next_L, 2, slots[next_L * 4 + 2]);
+            });
+            prefetch_t1 = std::thread([this, next_L]() {
+                static const int order[3] = {0, 1, 3};
+                for (int k : order) {
+                    if (!slots[next_L * 4 + k].loaded) load_slot_file(next_L, k, slots[next_L * 4 + k]);
+                }
+            });
+        } else {
+            prefetch_t0 = std::thread([this, next_L]() {
+                for (int k = 0; k < 4; ++k) {
+                    if (!slots[next_L * 4 + k].loaded) load_slot_file(next_L, k, slots[next_L * 4 + k]);
+                }
+            });
+        }
     }
 
     void free_slot(OpSlot& s, int& count) {
@@ -708,7 +767,9 @@ private:
         const char* env_stream = getenv("SD_MTK_NPU_STREAM");
         if (env_stream && atoi(env_stream) != 0) pin_layers = 0;
         const char* env_pref = getenv("SD_MTK_NPU_PREFETCH");
-        if (env_pref && env_pref[0]) use_prefetch = (atoi(env_pref) != 0);
+        if (env_pref && env_pref[0]) prefetch_threads = atoi(env_pref);
+        if (prefetch_threads < 0) prefetch_threads = 0;
+        if (prefetch_threads > 2) prefetch_threads = 2;
         const char* env_boost = getenv("SD_MTK_NPU_BOOST");
         if (env_boost && env_boost[0]) {
             boost_hint = atoi(env_boost);
@@ -741,6 +802,7 @@ private:
         float s_outs[32 * 4];
         if (n_layers != 32 || fread(s_outs, sizeof(float), 32 * 4, fm) != 32 * 4) { fclose(fm); return; }
         fclose(fm);
+        input_i8 = (ver == 2);
         chunk_size = (int)schk;
         for (int i = 0; i < 32 * 4; ++i) slots[i].s_out = s_outs[i];
 
@@ -753,8 +815,9 @@ private:
         for (int c = 0; c < 3 && !dl_handle; ++c) {
             dl_handle = dlopen(candidates[c], RTLD_NOW | RTLD_LOCAL);
             if (dl_handle) {
-                fprintf(stderr, "[MTK NPU 890] Loaded runtime v3 (per-token-scale + fused-NEON): %s (S_CHUNK=%d, prefetch=%d, boost=%d, attn=%d/%d, vae=%d)\n",
-                        candidates[c], chunk_size, (int)use_prefetch, boost_hint,
+                fprintf(stderr, "[MTK NPU 890] Loaded runtime v5 (%s + per-token-scale + fused-NEON + %dT-prefetch): %s (S_CHUNK=%d, boost=%d, attn=%d/%d, vae=%d)\n",
+                        input_i8 ? "8A8W_o16" : "16A4W_o16", prefetch_threads,
+                        candidates[c], chunk_size, boost_hint,
                         (int)has_attn_1152, (int)has_attn_1536, (int)has_vae_dla);
             }
         }
@@ -775,13 +838,14 @@ private:
     std::mutex mu;
     bool initialized   = false;
     bool is_enabled    = false;
-    bool use_prefetch  = true;
+    bool input_i8      = false;
+    int  prefetch_threads = 2;
     int  pin_layers    = 0;
     int  boost_hint    = 65;
     int  chunk_size    = 256;
     int  cur_stream_layer = -1;
     int  prefetched_layer = -1;
-    std::thread prefetch_thread;
+    std::thread prefetch_t0, prefetch_t1;
 
     std::string dla_dir, attn_dir, vae_dir;
     bool has_attn_1152 = false, has_attn_1536 = false, has_vae_dla = false;
@@ -803,6 +867,7 @@ private:
     AttnTag attn_tags[32];
     ModTag  mod_tag{0};
 
+    std::vector<int8_t>   in_i8;
     std::vector<int16_t>  in_i16, out_i16;
     std::vector<float>    row_alphas;
     std::vector<uint16_t> attn_q, attn_k, attn_v, attn_o, attn_m;
