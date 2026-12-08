@@ -1,9 +1,42 @@
-diff --git a/examples/server/frontend b/examples/server/frontend
---- a/examples/server/frontend
-+++ b/examples/server/frontend
-@@ -1 +1 @@
--Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8
-+Subproject commit c4bce3d6b3f236614cca21014f076083b7270ba8-dirty
+diff --git a/examples/cli/main.cpp b/examples/cli/main.cpp
+index a2791dd..03b3aba 100644
+--- a/examples/cli/main.cpp
++++ b/examples/cli/main.cpp
+@@ -391,7 +391,6 @@ std::string format_frame_idx(std::string pattern, int frame_idx) {
+ int continuous_preview_counter = 0;
+ 
+ void step_callback(int step, int frame_count, sd_image_t* image, bool is_noisy, void* data) {
+-    (void)step;
+     (void)is_noisy;
+     SDCliParams* cli_params = (SDCliParams*)data;
+     // is_noisy is set to true if the preview corresponds to noisy latents, false if it's denoised latents
+@@ -402,7 +401,8 @@ void step_callback(int step, int frame_count, sd_image_t* image, bool is_noisy,
+             path += ".png";
+         if (std::regex_search(path.string(), format_specifier_regex))
+             path = fs::path(format_frame_idx(path.string(), continuous_preview_counter++));
+-        if (!write_image_to_file(path.string(),
++        fs::path tmp_path = path.parent_path() / (".tmp_" + path.filename().string());
++        if (!write_image_to_file(tmp_path.string(),
+                                  image->data,
+                                  image->width,
+                                  image->height,
+@@ -410,6 +410,16 @@ void step_callback(int step, int frame_count, sd_image_t* image, bool is_noisy,
+                                  "",
+                                  cli_params->compression_quality)) {
+             LOG_ERROR("save preview image to '%s' failed", path.string().c_str());
++        } else {
++            std::error_code ec;
++            fs::rename(tmp_path, path, ec);
++            if (ec) {
++                fs::remove(path, ec);
++                fs::rename(tmp_path, path, ec);
++            }
++            int disp_step = step < 0 ? -step : (step > 0 ? step : continuous_preview_counter);
++            fprintf(stderr, "[NPU_UI] PREVIEW step=%d path=%s\n", disp_step, path.string().c_str());
++            fflush(stderr);
+         }
+     } else {
+         int fps = cli_params->preview_method == PREVIEW_PROJ ? cli_params->preview_fps / 4 : cli_params->preview_fps;
 diff --git a/src/model/diffusion/qwen_image_2_1.hpp b/src/model/diffusion/qwen_image_2_1.hpp
 index cb04405..73f4fac 100644
 --- a/src/model/diffusion/qwen_image_2_1.hpp
@@ -237,6 +270,37 @@ index 035deae..a662dfb 100644
              sd::Tensor<float> input;
              if (z.dim() == 4) {
                  input = z.unsqueeze(2);
+diff --git a/src/pipeline/diffusion_engine.cpp b/src/pipeline/diffusion_engine.cpp
+index e3624e3..6760d4d 100644
+--- a/src/pipeline/diffusion_engine.cpp
++++ b/src/pipeline/diffusion_engine.cpp
+@@ -1971,6 +1971,26 @@ void StableDiffusionGGML::preview_image(int step,
+                                                : sd::ops::slice(latents, 2, 0, channels)
+                                     : latents;
+     if (preview_mode == PREVIEW_PROJ) {
++        if (channels == 64 && version == VERSION_QWEN_IMAGE_2_1) {
++            const int patch_sz  = 4;
++            uint32_t frames     = is_video ? static_cast<uint32_t>(_latents.shape()[2]) : 1;
++            uint32_t img_width  = static_cast<uint32_t>(_latents.shape()[0]) * patch_sz;
++            uint32_t img_height = static_cast<uint32_t>(_latents.shape()[1]) * patch_sz;
++
++            uint8_t* data = (uint8_t*)malloc(frames * img_width * img_height * 3 * sizeof(uint8_t));
++            GGML_ASSERT(data != nullptr);
++            preview_latent_qwen21_patch4(data, _latents);
++            sd_image_t* images = (sd_image_t*)malloc(frames * sizeof(sd_image_t));
++            GGML_ASSERT(images != nullptr);
++            for (uint32_t i = 0; i < frames; i++) {
++                images[i] = {img_width, img_height, 3, data + i * img_width * img_height * 3};
++            }
++            step_callback(step, frames, images, is_noisy, step_callback_data);
++            free(data);
++            free(images);
++            return;
++        }
++
+         int patch_sz                     = 1;
+         const float(*latent_rgb_proj)[3] = nullptr;
+         float* latent_rgb_bias           = nullptr;
 diff --git a/src/pipeline/image.cpp b/src/pipeline/image.cpp
 index 3ef5318..2443582 100644
 --- a/src/pipeline/image.cpp
@@ -597,3 +661,15 @@ index 416859e..77bbe33 100644
                  break;
              }
              default:
+diff --git a/src/runtime/latent-preview.h b/src/runtime/latent-preview.h
+index c19a0ee..9e7d248 100644
+--- a/src/runtime/latent-preview.h
++++ b/src/runtime/latent-preview.h
+@@ -3,6 +3,7 @@
+ #include <cstdint>
+ #include "core/tensor.hpp"
+ #include "ggml.h"
++#include "runtime/qwen21_latent_preview.h"
+ 
+ const float minimax_latent_rgb_proj[24][3] = {
+     {0.19819857f, 0.11584999f, 0.07929777f},

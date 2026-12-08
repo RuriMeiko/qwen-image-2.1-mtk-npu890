@@ -11,7 +11,7 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 SD_BIN="${1:?Usage: $0 <path/to/sd-cli-npu890> <path/to/usdk/lib64/libneuronusdk_adapter.mtk.so> [out.apk]}"
 NEURON_SO="${2:?Usage: $0 <path/to/sd-cli-npu890> <path/to/usdk/lib64/libneuronusdk_adapter.mtk.so> [out.apk]}"
-OUT_APK="${3:-$APP_DIR/build/QwenNpuStudio-v8.apk}"
+OUT_APK="${3:-$APP_DIR/build/QwenNpuStudio-v9.apk}"
 
 if ! file "$NEURON_SO" | grep -q "64-bit"; then
   echo "ERROR: $NEURON_SO is NOT 64-bit ARM64! Use usdk/lib64/libneuronusdk_adapter.mtk.so (not usdk/lib/)." >&2
@@ -30,7 +30,7 @@ echo "[1/5] Compiling resources with aapt2..."
   --manifest "$APP_DIR/AndroidManifest.xml" \
   -A "$APP_DIR/assets" \
   --java "$BUILD/gen" \
-  --min-sdk-version 29 --target-sdk-version 34 \
+  --min-sdk-version 29 --target-sdk-version 35 \
   "$BUILD/res_compiled/res.zip"
 
 echo "[2/5] Compiling Java sources..."

@@ -8,6 +8,7 @@ REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo "Applying MediaTek NPU 890 header and patch to $SD_CPP_DIR..."
 cp "$REPO_DIR/runtime/mtk_npu890_qwen21.hpp" "$SD_CPP_DIR/src/model/diffusion/"
+cp "$REPO_DIR/runtime/qwen21_latent_preview.h" "$SD_CPP_DIR/src/runtime/"
 if ! git -C "$SD_CPP_DIR" apply --check "$REPO_DIR/runtime/stable-diffusion-cpp-npu890.patch" 2>/dev/null; then
     echo "Patch already applied or requires manual check; continuing..."
 else

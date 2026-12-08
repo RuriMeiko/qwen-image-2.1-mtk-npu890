@@ -1,15 +1,24 @@
 package com.npu890.qwenstudio;
 
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.graphics.Insets;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -27,10 +36,12 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 
 public class MainActivity extends Activity implements GenerationService.Listener {
     private static final int REQ_PICK_IMAGE = 2001;
-    private static final String VIRTUAL_HOST = "appassets.local";
+    public static final String VIRTUAL_HOST = "appassets.local";
 
     private WebView webView;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -46,12 +57,16 @@ public class MainActivity extends Activity implements GenerationService.Listener
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setStatusBarColor(0xFF11100F);
-        getWindow().setNavigationBarColor(0xFF11100F);
+        getWindow().setStatusBarColor(0xFF141218);
+        getWindow().setNavigationBarColor(0xFF1D1B20);
 
         webView = new WebView(this);
-        webView.setBackgroundColor(0xFF11100F);
+        webView.setBackgroundColor(0xFF141218);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setHorizontalScrollBarEnabled(false);
+
         WebSettings ws = webView.getSettings();
         ws.setJavaScriptEnabled(true);
         ws.setDomStorageEnabled(true);
@@ -82,6 +97,28 @@ public class MainActivity extends Activity implements GenerationService.Listener
                                 return new WebResourceResponse(mime, null, new FileInputStream(f));
                             }
                         }
+                        if (path.startsWith("/thumb/")) {
+                            String name = new File(path.substring(7)).getName();
+                            File src = new File(TelemetryHelper.OUTPUT_DIR, name);
+                            if (src.exists() && src.isFile()) {
+                                File thumb = getOrBuildThumbnail(src);
+                                if (thumb != null && thumb.exists()) {
+                                    return new WebResourceResponse("image/jpeg", null, new FileInputStream(thumb));
+                                }
+                                String mime = name.endsWith(".jpg") || name.endsWith(".jpeg") ? "image/jpeg" : "image/png";
+                                return new WebResourceResponse(mime, null, new FileInputStream(src));
+                            }
+                        }
+                        if (path.startsWith("/preview/")) {
+                            String name = new File(path.substring(9)).getName();
+                            File f = new File(new File(getCacheDir(), "live_preview"), name);
+                            if (f.exists() && f.isFile()) {
+                                Map<String, String> headers = new HashMap<>();
+                                headers.put("Cache-Control", "no-store, no-cache, must-revalidate");
+                                String mime = name.endsWith(".png") ? "image/png" : "image/jpeg";
+                                return new WebResourceResponse(mime, null, 200, "OK", headers, new FileInputStream(f));
+                            }
+                        }
                         if (path.startsWith("/ref/")) {
                             String name = new File(path.substring(5)).getName();
                             File f = new File(new File(getCacheDir(), "refs"), name);
@@ -102,7 +139,25 @@ public class MainActivity extends Activity implements GenerationService.Listener
             }
         });
 
-        setContentView(webView);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF141218);
+        root.addView(webView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT));
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((v, windowInsets) -> {
+                Insets bars = windowInsets.getInsets(
+                        WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+                v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+
+        setContentView(root);
+        root.requestApplyInsets();
         webView.loadUrl("https://" + VIRTUAL_HOST + "/index.html");
         GenerationService.setListener(this);
 
@@ -111,9 +166,62 @@ public class MainActivity extends Activity implements GenerationService.Listener
         }
     }
 
+    private File getOrBuildThumbnail(File src) {
+        try {
+            File thumbDir = new File(getCacheDir(), "thumbs");
+            if (!thumbDir.exists()) thumbDir.mkdirs();
+            File thumb = new File(thumbDir, src.getName() + "_" + src.lastModified() + ".jpg");
+            if (thumb.exists() && thumb.length() > 500) return thumb;
+
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(src.getAbsolutePath(), bounds);
+            int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+            int sample = 1;
+            while (maxDim / (sample * 2) >= 384) sample *= 2;
+
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap bmp = BitmapFactory.decodeFile(src.getAbsolutePath(), opts);
+            if (bmp == null) return null;
+
+            int bw = bmp.getWidth(), bh = bmp.getHeight();
+            int target = 384;
+            Bitmap scaled = bmp;
+            if (Math.max(bw, bh) > target) {
+                float scale = (float) target / Math.max(bw, bh);
+                scaled = Bitmap.createScaledBitmap(bmp, Math.max(1, Math.round(bw * scale)), Math.max(1, Math.round(bh * scale)), true);
+                if (scaled != bmp) bmp.recycle();
+            }
+            File tmp = new File(thumbDir, ".tmp_" + thumb.getName());
+            try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos);
+            }
+            scaled.recycle();
+            tmp.renameTo(thumb);
+            return thumb;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null) {
+            webView.evaluateJavascript("window.handleBackPress ? window.handleBackPress() : false", value -> {
+                if (!"true".equals(value)) {
+                    MainActivity.super.onBackPressed();
+                }
+            });
+        } else {
+            super.onBackPressed();
+        }
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        GenerationService.sAppVisible = true;
         GenerationService.setListener(this);
         mainHandler.removeCallbacks(telemetryTicker);
         mainHandler.post(telemetryTicker);
@@ -122,12 +230,14 @@ public class MainActivity extends Activity implements GenerationService.Listener
     @Override
     protected void onPause() {
         super.onPause();
+        GenerationService.sAppVisible = false;
         mainHandler.removeCallbacks(telemetryTicker);
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        GenerationService.sAppVisible = false;
         GenerationService.setListener(null);
     }
 
@@ -185,17 +295,27 @@ public class MainActivity extends Activity implements GenerationService.Listener
             JSONArray arr = new JSONArray();
             try {
                 File dir = new File(TelemetryHelper.OUTPUT_DIR);
-                File[] files = dir.listFiles((d, name) -> !name.startsWith(".") && (name.endsWith(".png") || name.endsWith(".jpg")));
+                File[] files = dir.listFiles((d, name) -> !name.startsWith(".") && (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")));
                 if (files != null) {
                     Arrays.sort(files, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-                    int limit = Math.min(files.length, 80);
+                    int limit = Math.min(files.length, 120);
                     for (int i = 0; i < limit; i++) {
                         File f = files[i];
                         JSONObject item = new JSONObject();
                         item.put("file", f.getName());
                         item.put("url", "https://" + VIRTUAL_HOST + "/img/" + f.getName());
+                        item.put("thumbUrl", "https://" + VIRTUAL_HOST + "/thumb/" + f.getName());
                         item.put("modified", f.lastModified());
                         item.put("sizeKb", f.length() / 1024);
+
+                        BitmapFactory.Options bo = new BitmapFactory.Options();
+                        bo.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(f.getAbsolutePath(), bo);
+                        if (bo.outWidth > 0 && bo.outHeight > 0) {
+                            item.put("imgW", bo.outWidth);
+                            item.put("imgH", bo.outHeight);
+                        }
+
                         File metaFile = new File(dir, f.getName() + ".json");
                         if (metaFile.exists()) {
                             try (FileInputStream fis = new FileInputStream(metaFile)) {
@@ -238,11 +358,60 @@ public class MainActivity extends Activity implements GenerationService.Listener
         }
 
         @JavascriptInterface
+        public void shareImage(String name) {
+            mainHandler.post(() -> {
+                try {
+                    String safe = new File(name).getName();
+                    File f = new File(TelemetryHelper.OUTPUT_DIR, safe);
+                    if (!f.exists()) return;
+                    Uri uri = ImageShareProvider.uriForFile(safe);
+                    String mime = safe.toLowerCase().endsWith(".jpg") || safe.toLowerCase().endsWith(".jpeg") ? "image/jpeg" : "image/png";
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(mime);
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.setClipData(ClipData.newRawUri(safe, uri));
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Share image"));
+                } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void copyText(String text) {
+            mainHandler.post(() -> {
+                try {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("prompt", text));
+                } catch (Throwable ignored) {}
+            });
+        }
+
+        @JavascriptInterface
+        public void haptic(String kind) {
+            mainHandler.post(() -> {
+                if (webView == null) return;
+                int flag = HapticFeedbackConstants.CLOCK_TICK;
+                if ("click".equals(kind)) flag = HapticFeedbackConstants.CONTEXT_CLICK;
+                else if ("confirm".equals(kind) && Build.VERSION.SDK_INT >= 30) flag = HapticFeedbackConstants.CONFIRM;
+                else if ("reject".equals(kind) && Build.VERSION.SDK_INT >= 30) flag = HapticFeedbackConstants.REJECT;
+                else if ("heavy".equals(kind)) flag = HapticFeedbackConstants.LONG_PRESS;
+                webView.performHapticFeedback(flag, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+            });
+        }
+
+        @JavascriptInterface
         public void deleteImage(String name) {
             try {
                 String safe = new File(name).getName();
                 new File(TelemetryHelper.OUTPUT_DIR, safe).delete();
                 new File(TelemetryHelper.OUTPUT_DIR, safe + ".json").delete();
+                File thumbDir = new File(getCacheDir(), "thumbs");
+                File[] thumbs = thumbDir.listFiles();
+                if (thumbs != null) {
+                    for (File t : thumbs) {
+                        if (t.getName().startsWith(safe + "_")) t.delete();
+                    }
+                }
             } catch (Throwable ignored) {}
         }
 
@@ -257,6 +426,23 @@ public class MainActivity extends Activity implements GenerationService.Listener
                     } catch (Throwable e) {
                         startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                     }
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openLiveUpdatesSettings() {
+            mainHandler.post(() -> {
+                try {
+                    Intent intent = new Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS");
+                    intent.putExtra("android.provider.extra.APP_PACKAGE", getPackageName());
+                    startActivity(intent);
+                } catch (Throwable e) {
+                    try {
+                        Intent fb = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                        fb.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        startActivity(fb);
+                    } catch (Throwable ignored) {}
                 }
             });
         }

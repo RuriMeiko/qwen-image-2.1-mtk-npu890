@@ -1,5 +1,6 @@
 package com.npu890.qwenstudio;
 
+import android.app.NotificationManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -13,6 +14,7 @@ import org.json.JSONObject;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.lang.reflect.Method;
 
 public class TelemetryHelper {
     public static final String MODEL_BASE_DIR = "/sdcard/Qwen21_NPU";
@@ -64,6 +66,23 @@ public class TelemetryHelper {
         return true;
     }
 
+    public static boolean isLiveUpdatesSupported() {
+        return Build.VERSION.SDK_INT >= 36;
+    }
+
+    public static boolean canPostLiveUpdates(Context ctx) {
+        if (Build.VERSION.SDK_INT < 36) return false;
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            Method m = NotificationManager.class.getMethod("canPostPromotedNotifications");
+            Object r = m.invoke(nm);
+            return Boolean.TRUE.equals(r);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     public static JSONObject getSystemState(Context ctx) {
         JSONObject o = new JSONObject();
         try {
@@ -71,18 +90,27 @@ public class TelemetryHelper {
             o.put("batteryPct", getBatteryLevel(ctx));
             o.put("freeRamGb", Math.round(getFreeRamGb() * 10.0) / 10.0);
             o.put("hasStorage", hasStorageAccess());
-            o.put("soc", Build.HARDWARE + " · " + Build.MODEL);
+            o.put("sdkInt", Build.VERSION.SDK_INT);
+            o.put("liveUpdatesSupported", isLiveUpdatesSupported());
+            o.put("canPostLiveUpdates", canPostLiveUpdates(ctx));
+
+            String hw = Build.HARDWARE != null ? Build.HARDWARE : "";
+            String model = Build.MODEL != null ? Build.MODEL : "";
+            String friendlyModel = "CPH2651".equalsIgnoreCase(model) ? "OPPO Find X8" : model;
+            String friendlySoc = hw.toLowerCase().contains("6991") ? "Dimensity 9400 · NPU 890" : (hw + " · " + model);
+            o.put("deviceName", friendlyModel);
+            o.put("soc", friendlySoc);
 
             JSONArray models = new JSONArray();
-            addModelIfPresent(models, "ultra8", "Qwen 2.1 Omni · Ultra 8-Step",
-                    "Quad-Core MDLA 5.5 · Best Anatomy (72.9) · 8st",
+            addModelIfPresent(models, "ultra8", "Ultra 8-Step",
+                    "Quad-Core MDLA 5.5 · Best Detail & Anatomy · 8st",
                     MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
-            addModelIfPresent(models, "base", "Qwen 2.1 Omni · Studio Base",
+            addModelIfPresent(models, "turbo4", "Fast 4-Step",
+                    "Quad-Core MDLA 5.5 · Rapid Iteration · 4st",
+                    MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
+            addModelIfPresent(models, "base", "Studio Base",
                     "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
                     MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
-            addModelIfPresent(models, "turbo4", "Qwen 2.1 Omni · Fast 4-Step",
-                    "Quad-Core MDLA 5.5 · Ultra-Fast Preview · 4st",
-                    MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
             o.put("models", models);
 
             int maxAttnS = 0;

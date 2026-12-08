@@ -1,1312 +1,3189 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-<title>Qwen 2.1 · MediaTek NPU 890</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Qwen Studio · NPU 890</title>
 <style>
   :root {
-    --bg-obsidian: #11100F;
-    --surface-card: #1C1B19;
-    --surface-elevated: #252320;
-    --surface-inset: #151413;
-    --border-hairline: #312E2A;
-    --border-amber: rgba(248, 189, 91, 0.42);
-    --accent-amber: #F8BD5B;
-    --accent-amber-bright: #FFD280;
-    --accent-amber-soft: rgba(248, 189, 91, 0.13);
-    --text-primary: #F3EFEA;
-    --text-secondary: #B4ACA3;
-    --text-muted: #7F7870;
-    --danger: #F06A6A;
-    --ok: #68D391;
-    --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Roboto", "Segoe UI", sans-serif;
+    /* Google Material 3 Expressive Dark Tonal Tokens */
+    --m3-bg: #141218;
+    --m3-surf-low: #1D1B20;
+    --m3-surf: #211F26;
+    --m3-surf-high: #2B2930;
+    --m3-surf-highest: #36343B;
+    --m3-primary: #D0BCFF;
+    --m3-on-primary: #381E72;
+    --m3-primary-cont: #4F378B;
+    --m3-on-primary-cont: #EADDFF;
+    --m3-sec-cont: #4A4458;
+    --m3-on-sec-cont: #E8DEF8;
+    --m3-text: #E6E1E5;
+    --m3-text-2: #CAC4D0;
+    --m3-text-3: #938F99;
+    --m3-outline: rgba(255, 255, 255, 0.09);
+    --m3-outline-strong: rgba(255, 255, 255, 0.16);
+
+    /* Google AI Iridescent Palette */
+    --ai-blue: #4285F4;
+    --ai-cyan: #38BDF8;
+    --ai-violet: #9B72CB;
+    --ai-lilac: #D0BCFF;
+    --ai-coral: #D96570;
+
+    --ok: #4ADE80;
+    --ok-cont: rgba(74, 222, 128, 0.14);
+    --warn: #FACC15;
+    --err: #F2B8B5;
+    --err-cont: #601410;
+
+    /* M3 Motion Physics */
+    --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1.0);
+    --ease-accel: cubic-bezier(0.3, 0.0, 0.8, 0.15);
+    --ease-std: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+    --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    --font-sans: "Google Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     --font-mono: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace;
   }
 
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
   html, body {
-    margin: 0; padding: 0; height: 100%; width: 100%;
-    background: var(--bg-obsidian);
-    color: var(--text-primary);
+    height: 100%;
+    background: var(--m3-bg);
+    color: var(--m3-text);
     font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.45;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
 
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* ── Ambient Google AI Flowing Aura Background ────────── */
+  .ai-ambient {
+    position: fixed;
+    inset: -18% -22% auto -22%;
+    height: 58vh;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0.32;
+    transition: opacity 700ms var(--ease-decel), transform 900ms var(--ease-decel);
+    transform: translate3d(0, 0, 0) scale(1);
+    will-change: transform, opacity;
+  }
+  .ai-ambient.active {
+    opacity: 0.68;
+    transform: translate3d(0, 4vh, 0) scale(1.12);
+  }
+  .ai-orb {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(56px);
+    will-change: transform;
+  }
+  .ai-orb.o1 {
+    width: 68vw; height: 68vw;
+    left: -8%; top: -10%;
+    background: radial-gradient(circle, rgba(66,133,244,0.58) 0%, rgba(66,133,244,0) 70%);
+    animation: driftA 11s ease-in-out infinite alternate;
+  }
+  .ai-orb.o2 {
+    width: 66vw; height: 66vw;
+    right: -12%; top: -6%;
+    background: radial-gradient(circle, rgba(155,114,203,0.62) 0%, rgba(155,114,203,0) 70%);
+    animation: driftB 13s ease-in-out infinite alternate;
+  }
+  .ai-orb.o3 {
+    width: 58vw; height: 58vw;
+    left: 22%; top: 10%;
+    background: radial-gradient(circle, rgba(217,101,112,0.46) 0%, rgba(217,101,112,0) 72%);
+    animation: driftC 9.5s ease-in-out infinite alternate;
+  }
+
+  @keyframes driftA {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(14vw, 8vh, 0) scale(1.18); }
+  }
+  @keyframes driftB {
+    0% { transform: translate3d(0, 0, 0) scale(1.06); }
+    100% { transform: translate3d(-15vw, 10vh, 0) scale(0.94); }
+  }
+  @keyframes driftC {
+    0% { transform: translate3d(-6vw, 0, 0) scale(0.92); }
+    100% { transform: translate3d(10vw, -4vh, 0) scale(1.22); }
+  }
+
+  /* ── App Shell ────────────────────────────────────────── */
   .app {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     height: 100%;
     width: 100%;
-    background:
-      radial-gradient(ellipse 85% 42% at 50% 34%, rgba(245, 179, 73, 0.085), transparent 72%),
-      var(--bg-obsidian);
   }
 
-  /* Header */
+  /* ── Material 3 Small Top App Bar ─────────────────────── */
   .topbar {
-    flex: 0 0 auto;
+    flex-shrink: 0;
+    height: 60px;
+    padding: 0 16px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 12px 16px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    gap: 10px;
+    background: transparent;
+    z-index: 20;
   }
+
   .brand {
-    display: flex; align-items: center; gap: 9px;
-    font-weight: 650; font-size: 15px; letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 0;
   }
-  .brand-mark {
-    width: 26px; height: 26px; border-radius: 8px;
-    background: linear-gradient(145deg, #2B241A, #1B1814);
-    border: 1px solid var(--border-amber);
-    display: flex; align-items: center; justify-content: center;
-    color: var(--accent-amber);
-  }
-  .hw-pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 6px 11px; border-radius: 999px;
-    background: rgba(248, 189, 91, 0.07);
-    border: 1px solid rgba(248, 189, 91, 0.34);
-    color: var(--accent-amber);
-    font-family: var(--font-mono);
-    font-size: 11px; font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-  .hw-dot {
-    width: 6px; height: 6px; border-radius: 50%;
-    background: var(--ok);
-    box-shadow: 0 0 8px rgba(104, 211, 145, 0.8);
-  }
-  .hw-dot.busy {
-    background: var(--accent-amber);
-    box-shadow: 0 0 8px rgba(248, 189, 91, 0.9);
-    animation: pulse 1.2s ease-in-out infinite;
-  }
-  @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.8); } }
 
-  /* Storage banner */
-  .notice-bar {
-    margin: 10px 16px 0;
-    padding: 9px 13px;
+  .brand-logo {
+    width: 34px;
+    height: 34px;
     border-radius: 10px;
-    background: rgba(248, 189, 91, 0.11);
-    border: 1px solid rgba(248, 189, 91, 0.28);
-    color: var(--accent-amber-bright);
-    font-size: 12px;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  }
-  .notice-btn {
-    background: var(--accent-amber); color: #16130E;
-    border: none; border-radius: 999px; padding: 5px 11px;
-    font-size: 11px; font-weight: 700; cursor: pointer;
+    flex-shrink: 0;
+    display: block;
+    border: 1px solid rgba(255, 255, 255, 0.1);
   }
 
-  /* Main scrollable canvas */
-  .stage {
-    flex: 1 1 auto;
+  .brand-title {
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    color: var(--m3-text);
+    white-space: nowrap;
+  }
+
+  .top-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .telem-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--m3-text-2);
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    flex-shrink: 0;
+  }
+  .dot.warn { background: var(--warn); }
+  .dot.hot { background: var(--err); }
+
+  .m3-icon-btn {
+    position: relative;
+    overflow: hidden;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    color: var(--m3-text-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-std), background-color 160ms ease, color 160ms ease;
+  }
+  .m3-icon-btn:active { transform: scale(0.92); background: var(--m3-surf-high); }
+  .m3-icon-btn.island-on { color: var(--m3-text); }
+  .m3-icon-btn.island-on::after {
+    content: "";
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+  }
+  .m3-icon-btn.island-needs {
+    background: var(--m3-primary-cont);
+    color: var(--m3-on-primary-cont);
+    border-color: rgba(208, 188, 255, 0.35);
+  }
+
+  /* ── M3 Ripple Effect ─────────────────────────────────── */
+  .m3-ripple {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    background: currentColor;
+    opacity: 0.22;
+    transform: scale(0);
+    transition: transform 520ms var(--ease-std), opacity 520ms var(--ease-std);
+  }
+
+  /* ── Views Container ──────────────────────────────────── */
+  .views {
+    flex: 1;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .view {
+    position: absolute;
+    inset: 0;
     overflow-y: auto;
-    padding: 14px 16px 12px;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    padding: 4px 16px 24px;
+    opacity: 0;
+    pointer-events: none;
+    transform: translate3d(0, 14px, 0);
+    transition: opacity 260ms var(--ease-decel), transform 300ms var(--ease-decel);
+    will-change: transform, opacity;
+  }
+  .view.active {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translate3d(0, 0, 0);
+  }
+
+  /* ── M3 Banners ───────────────────────────────────────── */
+  .banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    border-radius: 22px;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+  }
+  .banner.primary {
+    background: var(--m3-primary-cont);
+    border-color: rgba(208, 188, 255, 0.28);
+  }
+  .banner-copy { min-width: 0; flex: 1; }
+  .banner-title { font-size: 13px; font-weight: 600; color: var(--m3-text); }
+  .banner-sub { font-size: 11.5px; color: var(--m3-text-2); margin-top: 2px; }
+  .banner-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .m3-pill-btn {
+    position: relative;
+    overflow: hidden;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid var(--m3-outline);
+    background: var(--m3-surf-high);
+    color: var(--m3-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-std), background-color 160ms ease;
+  }
+  .m3-pill-btn:active { transform: scale(0.95); }
+  .m3-pill-btn.tonal {
+    background: var(--m3-primary);
+    border-color: transparent;
+    color: var(--m3-on-primary);
+  }
+  .m3-pill-btn.ghost {
+    width: 34px;
+    padding: 0;
+    background: transparent;
+    border-color: transparent;
+    color: var(--m3-text-3);
+  }
+
+  /* ── Stage Shell with Flowing Iridescent AI Aura ──────── */
+  .stage-shell {
+    position: relative;
+    border-radius: 28px;
+    padding: 1.5px;
+    margin-bottom: 14px;
+    background: var(--m3-outline);
+    transition: box-shadow 500ms var(--ease-decel);
+  }
+
+  .stage-aura-glow {
+    position: absolute;
+    inset: -10px;
+    border-radius: 36px;
+    background: conic-gradient(from 0deg, var(--ai-blue), var(--ai-violet), var(--ai-coral), var(--ai-cyan), var(--ai-blue));
+    filter: blur(22px);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity 600ms var(--ease-decel);
+    will-change: transform, opacity;
+  }
+
+  .stage-rim-clip {
+    position: absolute;
+    inset: 0;
+    border-radius: 28px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    opacity: 0;
+    transition: opacity 500ms var(--ease-decel);
+  }
+
+  .stage-rim-spin {
+    position: absolute;
+    inset: -60%;
+    background: conic-gradient(from 0deg, var(--ai-blue), var(--ai-violet), var(--ai-coral), #F59E0B, var(--ai-cyan), var(--ai-blue));
+    animation: aiSpin 4.2s linear infinite;
+    will-change: transform;
+  }
+
+  .stage-shell.generating .stage-rim-clip { opacity: 1; }
+  .stage-shell.generating .stage-aura-glow {
+    opacity: 0.42;
+    animation: aiHaloBreath 3.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes aiSpin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+  }
+  @keyframes aiHaloBreath {
+    0% { transform: scale(0.97); opacity: 0.30; }
+    100% { transform: scale(1.03); opacity: 0.54; }
+  }
+
+  .stage-card {
+    position: relative;
+    z-index: 1;
+    background: var(--m3-surf);
+    border-radius: 26.5px;
+    overflow: hidden;
+  }
+
+  .stage-viewport {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    max-height: 390px;
+    background: #100E14;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .stage-viewport.landscape { aspect-ratio: 4 / 3; }
+  .stage-viewport.portrait { aspect-ratio: 4 / 5; max-height: 430px; }
+
+  .stage-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #100E14;
+    opacity: 0;
+    transition: opacity 280ms var(--ease-decel);
+    will-change: opacity;
+  }
+  .stage-img.visible { opacity: 1; }
+  .stage-img.clickable { cursor: pointer; }
+
+  /* Empty State with soft M3 AI breathing glow */
+  .stage-empty {
+    position: relative;
     display: flex;
     flex-direction: column;
-    justify-content: center;
     align-items: center;
-  }
-  .stage.top-align { justify-content: flex-start; }
-
-  /* Empty Hero */
-  .empty-hero {
+    justify-content: center;
     text-align: center;
-    max-width: 310px;
-    padding: 20px 8px;
-  }
-  .empty-hero h1 {
-    margin: 0 0 8px;
-    font-size: 20px; font-weight: 650; letter-spacing: -0.02em;
-    color: var(--text-primary);
-  }
-  .empty-hero p {
-    margin: 0;
-    font-size: 13px; line-height: 1.5; color: var(--text-muted);
-  }
-  .chip-row {
-    margin-top: 14px;
-    display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
-  }
-  .quick-chip {
-    background: var(--surface-card);
-    border: 1px solid var(--border-hairline);
-    color: var(--text-secondary);
-    border-radius: 999px; padding: 6px 11px;
-    font-size: 11.5px; cursor: pointer;
-  }
-  .quick-chip:active { border-color: var(--accent-amber); color: var(--accent-amber); }
-
-  /* LIVE STEP-BY-STEP LOADING CARD (Signature Element) */
-  .progress-card {
-    width: 100%; max-width: 440px;
-    background: linear-gradient(180deg, #1E1C19 0%, #171614 100%);
-    border: 1px solid var(--border-amber);
-    border-radius: 18px;
-    padding: 18px;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 36px rgba(248, 189, 91, 0.08);
-  }
-  .prog-head {
-    display: flex; align-items: center; gap: 14px;
-    margin-bottom: 14px;
-  }
-  .ring-wrap {
-    position: relative; width: 62px; height: 62px; flex: 0 0 62px;
-  }
-  .ring-wrap svg { transform: rotate(-90deg); width: 62px; height: 62px; }
-  .ring-bg { fill: none; stroke: #2B2824; stroke-width: 5; }
-  .ring-fg {
-    fill: none; stroke: var(--accent-amber); stroke-width: 5;
-    stroke-linecap: round;
-    transition: stroke-dashoffset 0.35s ease;
-  }
-  .ring-pct {
-    position: absolute; inset: 0;
-    display: flex; align-items: center; justify-content: center;
-    font-family: var(--font-mono); font-size: 14px; font-weight: 700;
-    color: var(--accent-amber-bright); font-variant-numeric: tabular-nums;
-  }
-  .prog-title-col { flex: 1; min-width: 0; }
-  .prog-step-big {
-    font-size: 17px; font-weight: 700; letter-spacing: -0.015em;
-    color: var(--text-primary);
-    font-variant-numeric: tabular-nums;
-  }
-  .prog-sub {
-    margin-top: 3px; font-size: 12px; color: var(--text-secondary);
-    font-family: var(--font-mono); font-variant-numeric: tabular-nums;
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .prog-times {
-    text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums;
-  }
-  .prog-eta { font-size: 13px; font-weight: 700; color: var(--accent-amber); }
-  .prog-elapsed { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
-
-  /* Step segment blocks */
-  .step-segments {
-    display: flex; gap: 4px; margin-bottom: 10px;
-  }
-  .step-seg {
-    flex: 1; height: 6px; border-radius: 99px;
-    background: #2A2723; overflow: hidden; position: relative;
-  }
-  .step-seg-fill {
-    height: 100%; width: 0%;
-    background: linear-gradient(90deg, #E8A63E, #FFD484);
-    border-radius: 99px;
-    transition: width 0.3s ease;
-  }
-
-  /* Fine Layer sub-bar */
-  .layer-bar-row {
-    display: flex; align-items: center; justify-content: space-between;
-    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
-    margin-bottom: 5px; font-variant-numeric: tabular-nums;
-  }
-  .layer-track {
-    width: 100%; height: 4px; background: #262420; border-radius: 99px;
-    overflow: hidden; margin-bottom: 14px;
-  }
-  .layer-fill {
-    height: 100%; width: 0%;
-    background: var(--accent-amber);
-    transition: width 0.28s linear;
-  }
-
-  /* 3-stage pipeline list */
-  .pipeline-list {
-    display: flex; flex-direction: column; gap: 7px;
-    padding: 11px 12px;
-    background: var(--surface-inset);
-    border: 1px solid #282521;
-    border-radius: 12px;
-    margin-bottom: 12px;
-  }
-  .pipe-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    font-size: 12px;
-  }
-  .pipe-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .pipe-dot {
-    width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px;
-    background: #3A3631;
-  }
-  .pipe-row.active .pipe-dot {
-    background: var(--accent-amber);
-    box-shadow: 0 0 8px rgba(248, 189, 91, 0.9);
-  }
-  .pipe-row.done .pipe-dot { background: var(--ok); }
-  .pipe-name { color: var(--text-muted); font-weight: 500; white-space: nowrap; }
-  .pipe-row.active .pipe-name { color: var(--text-primary); font-weight: 600; }
-  .pipe-row.done .pipe-name { color: var(--text-secondary); }
-  .pipe-val {
-    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
-    font-variant-numeric: tabular-nums; white-space: nowrap;
-  }
-  .pipe-row.active .pipe-val { color: var(--accent-amber); font-weight: 600; }
-  .pipe-row.done .pipe-val { color: var(--ok); }
-
-  .prog-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .prog-meta {
-    font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .cancel-btn {
-    background: rgba(240, 106, 106, 0.12);
-    border: 1px solid rgba(240, 106, 106, 0.35);
-    color: var(--danger);
-    border-radius: 999px; padding: 6px 14px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-
-  /* Result Preview Card */
-  .result-card {
-    width: 100%; max-width: 440px;
-    background: var(--surface-card);
-    border: 1px solid var(--border-hairline);
-    border-radius: 16px;
-    overflow: hidden;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  }
-  .result-img-wrap {
-    position: relative; background: #0C0B0A;
-    display: flex; align-items: center; justify-content: center;
-    max-height: 46vh; overflow: hidden;
-  }
-  .result-img-wrap img {
-    width: 100%; height: auto; max-height: 46vh; object-fit: contain; display: block;
-  }
-  .result-badge {
-    position: absolute; top: 10px; right: 10px;
-    padding: 4px 9px; border-radius: 999px;
-    background: rgba(17, 16, 15, 0.78);
-    border: 1px solid rgba(248, 189, 91, 0.35);
-    color: var(--accent-amber-bright);
-    font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
-    backdrop-filter: blur(8px);
-  }
-  .result-body { padding: 11px 13px; }
-  .result-prompt {
-    font-size: 12.5px; line-height: 1.4; color: var(--text-secondary);
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  }
-  .result-actions {
-    margin-top: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  }
-  .result-stats {
-    font-family: var(--font-mono); font-size: 10.5px; color: var(--text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-  .mini-btns { display: flex; gap: 6px; }
-  .mini-btn {
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-hairline);
-    color: var(--text-primary);
-    border-radius: 8px; padding: 5px 10px;
-    font-size: 11.5px; font-weight: 500; cursor: pointer;
-  }
-  .mini-btn:active { border-color: var(--accent-amber); color: var(--accent-amber); }
-
-  /* Error Box */
-  .error-card {
-    width: 100%; max-width: 440px;
-    background: rgba(240, 106, 106, 0.08);
-    border: 1px solid rgba(240, 106, 106, 0.35);
-    border-radius: 14px; padding: 14px;
-    color: #FFB4B4; font-size: 12.5px;
-  }
-  .error-log {
-    margin-top: 8px; padding: 8px; border-radius: 8px;
-    background: #121010; color: #D4B5B5;
-    font-family: var(--font-mono); font-size: 10px;
-    max-height: 120px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
-  }
-
-  /* Gallery Grid */
-  .gallery-grid {
-    width: 100%; max-width: 520px;
-    display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
-    padding-bottom: 10px;
-  }
-  .gal-item {
-    background: var(--surface-card);
-    border: 1px solid var(--border-hairline);
-    border-radius: 12px; overflow: hidden; cursor: pointer;
-  }
-  .gal-item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #0C0B0A; }
-  .gal-cap {
-    padding: 7px 9px; font-size: 11px; color: var(--text-secondary);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .gal-sub {
-    padding: 0 9px 7px; font-family: var(--font-mono); font-size: 10px; color: var(--text-muted);
-  }
-
-  /* BOTTOM FLOATING COMPOSER (EXACT thechatr.ai LAYOUT) */
-  .composer-dock {
-    flex: 0 0 auto;
-    padding: 0 12px 12px;
+    padding: 28px 20px;
     width: 100%;
-    max-width: 560px;
-    margin: 0 auto;
+    height: 100%;
+    overflow: hidden;
   }
-  .folder-tabs {
-    display: inline-flex;
-    align-items: flex-end;
-    margin-left: 2px;
+  .stage-empty::before {
+    content: "";
+    position: absolute;
+    width: 220px;
+    height: 220px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(155,114,203,0.34) 0%, rgba(66,133,244,0.16) 45%, transparent 72%);
+    filter: blur(20px);
+    animation: aiHaloBreath 4s ease-in-out infinite alternate;
+  }
+  .empty-mark { position: relative; width: 52px; height: 52px; margin-bottom: 14px; }
+  .empty-title { position: relative; font-size: 16px; font-weight: 600; color: var(--m3-text); }
+  .empty-sub { position: relative; font-size: 12px; color: var(--m3-text-3); margin-top: 4px; }
+
+  /* Pre-Step-1 Flowing AI Gradient Mesh Canvas ("lan lan" wave!) */
+  .draft-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #13111A;
+    padding: 24px;
+    text-align: center;
+    z-index: 2;
+    overflow: hidden;
+    transition: opacity 320ms var(--ease-decel);
+  }
+  .draft-placeholder.hidden { opacity: 0; pointer-events: none; }
+
+  .mesh-blob {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(42px);
+    opacity: 0.72;
+    will-change: transform;
+  }
+  .mesh-blob.b1 {
+    width: 72%; height: 72%;
+    left: -15%; top: -15%;
+    background: radial-gradient(circle, #4285F4 0%, transparent 70%);
+    animation: blobSpread1 5.5s ease-in-out infinite alternate;
+  }
+  .mesh-blob.b2 {
+    width: 76%; height: 76%;
+    right: -18%; bottom: -18%;
+    background: radial-gradient(circle, #9B72CB 0%, transparent 70%);
+    animation: blobSpread2 6.4s ease-in-out infinite alternate;
+  }
+  .mesh-blob.b3 {
+    width: 62%; height: 62%;
+    left: 20%; top: 18%;
+    background: radial-gradient(circle, #D96570 0%, rgba(56,189,248,0.45) 45%, transparent 72%);
+    animation: blobSpread3 4.8s ease-in-out infinite alternate;
+  }
+
+  @keyframes blobSpread1 {
+    0% { transform: translate3d(0, 0, 0) scale(0.85); }
+    100% { transform: translate3d(24%, 22%, 0) scale(1.28); }
+  }
+  @keyframes blobSpread2 {
+    0% { transform: translate3d(0, 0, 0) scale(1.1); }
+    100% { transform: translate3d(-24%, -18%, 0) scale(0.88); }
+  }
+  @keyframes blobSpread3 {
+    0% { transform: translate3d(-12%, 12%, 0) scale(0.82); }
+    100% { transform: translate3d(14%, -14%, 0) scale(1.25); }
+  }
+
+  .ai-wave-ring {
+    position: relative;
+    width: 84px;
+    height: 84px;
+    border-radius: 26px;
+    background: rgba(20, 18, 24, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 16px;
+    z-index: 2;
+  }
+  .ai-wave-ring::before,
+  .ai-wave-ring::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+    border-radius: 30px;
+    border: 1.5px solid rgba(208, 188, 255, 0.55);
+    animation: wavePulse 2.4s var(--ease-decel) infinite;
+    will-change: transform, opacity;
+  }
+  .ai-wave-ring::after {
+    border-color: rgba(66, 133, 244, 0.5);
+    animation-delay: 1.2s;
+  }
+
+  @keyframes wavePulse {
+    0% { transform: scale(0.95); opacity: 0.75; }
+    100% { transform: scale(1.75); opacity: 0; }
+  }
+
+  .draft-wait-title {
     position: relative;
     z-index: 2;
-    margin-bottom: -1px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #FFFFFF;
   }
-  .folder-tab {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 8px 14px;
-    font-size: 13px; font-weight: 600;
-    color: var(--text-muted);
-    background: #171615;
-    border: 1px solid var(--border-hairline);
-    border-bottom: 1px solid var(--border-hairline);
+  .draft-wait-sub {
+    position: relative;
+    z-index: 2;
+    font-size: 11.5px;
+    color: rgba(230, 225, 229, 0.78);
+    margin-top: 4px;
+  }
+
+  /* Floating M3 Pill HUD inside Stage */
+  .stage-hud {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 5;
+  }
+
+  .hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 999px;
+    background: rgba(20, 18, 24, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--m3-text);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    pointer-events: auto;
+  }
+  .hud-pill.ai {
+    background: linear-gradient(120deg, rgba(66,133,244,0.92), rgba(155,114,203,0.92), rgba(217,101,112,0.92));
+    border-color: transparent;
+    color: #FFFFFF;
+  }
+  .hud-pill.ok {
+    background: rgba(16, 40, 26, 0.9);
+    border-color: rgba(74, 222, 128, 0.5);
+    color: var(--ok);
+  }
+
+  /* Per-Step Draft Filmstrip */
+  .filmstrip {
+    display: none;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 14px;
+    background: var(--m3-surf-low);
+    border-top: 1px solid var(--m3-outline);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .filmstrip::-webkit-scrollbar { display: none; }
+  .filmstrip.show { display: flex; }
+
+  .film-label {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--m3-text-3);
+    text-transform: uppercase;
+    flex-shrink: 0;
+  }
+
+  .film-item {
+    position: relative;
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    overflow: hidden;
+    border: 2px solid transparent;
+    background: var(--m3-surf-high);
+    flex-shrink: 0;
     cursor: pointer;
+    transition: transform 140ms var(--ease-spring), border-color 160ms ease;
   }
-  .folder-tab:first-child { border-radius: 12px 0 0 0; }
-  .folder-tab:last-child { border-radius: 0 12px 0 0; border-left: none; }
-  .folder-tab.active {
-    background: var(--surface-card);
-    color: var(--accent-amber);
-    border-bottom-color: var(--surface-card);
+  .film-item:active { transform: scale(0.92); }
+  .film-item.active { border-color: var(--m3-primary); }
+  .film-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .film-step {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    padding: 1px 4px;
+    border-radius: 4px;
+    background: rgba(20, 18, 24, 0.85);
+    color: #FFFFFF;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.1;
   }
 
-  .composer-card {
-    background: var(--surface-card);
-    border: 1px solid var(--border-hairline);
-    border-radius: 0 16px 16px 16px;
-    padding: 12px;
-    box-shadow: 0 -6px 30px rgba(0, 0, 0, 0.45);
+  .film-live-btn {
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--m3-outline-strong);
+    background: var(--m3-surf-high);
+    color: var(--m3-text-2);
+    font-size: 10.5px;
+    font-weight: 700;
+    flex-shrink: 0;
+    cursor: pointer;
+    margin-left: auto;
+  }
+  .film-live-btn.pinned {
+    background: var(--m3-primary-cont);
+    border-color: var(--m3-primary);
+    color: var(--m3-on-primary-cont);
   }
 
-  .mode-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  /* Active Generation Footer */
+  .gen-footer {
+    display: none;
+    padding: 14px 16px 16px;
+    border-top: 1px solid var(--m3-outline);
+    background: var(--m3-surf);
+  }
+  .gen-footer.show { display: block; }
+
+  .gen-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
     margin-bottom: 10px;
   }
-  .seg-ctrl {
-    display: inline-flex; padding: 3px;
-    background: var(--surface-inset);
-    border: 1px solid #282521;
-    border-radius: 10px;
+  .gen-phase {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--m3-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
-  .seg-btn {
-    border: none; background: transparent;
-    color: var(--text-muted); font-size: 12.5px; font-weight: 600;
-    padding: 6px 11px; border-radius: 7px; cursor: pointer;
-  }
-  .seg-btn.active {
-    background: rgba(248, 189, 91, 0.14);
-    color: var(--accent-amber);
-  }
-
-  .opt-check {
-    display: inline-flex; align-items: center; gap: 7px;
-    font-size: 12.5px; color: var(--text-secondary); cursor: pointer;
-    user-select: none;
-  }
-  .opt-box {
-    width: 17px; height: 17px; border-radius: 5px;
-    border: 1.5px solid #4A453E;
-    display: flex; align-items: center; justify-content: center;
-    background: transparent; color: #16130E;
-    transition: all 0.15s ease;
-  }
-  .opt-check.checked .opt-box {
-    background: var(--accent-amber);
-    border-color: var(--accent-amber);
+  .gen-pct {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--m3-primary);
+    flex-shrink: 0;
   }
 
-  /* Reference Image bar for Image Edit mode */
+  /* Flowing AI Gradient 3-Segment Progress Rail */
+  .seg-rail {
+    display: flex;
+    gap: 4px;
+    height: 6px;
+    width: 100%;
+    margin-bottom: 12px;
+  }
+  .seg-track {
+    height: 100%;
+    background: var(--m3-surf-highest);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .seg-track.s-llm { flex: 10; }
+  .seg-track.s-dit { flex: 78; }
+  .seg-track.s-vae { flex: 12; }
+
+  .seg-fill {
+    height: 100%;
+    width: 100%;
+    border-radius: 999px;
+    transform-origin: left center;
+    transform: scaleX(0);
+    transition: transform 280ms var(--ease-decel);
+    will-change: transform;
+  }
+  .seg-track.s-llm .seg-fill { background: var(--ai-blue); }
+  .seg-track.s-dit .seg-fill {
+    background: linear-gradient(90deg, var(--ai-blue), var(--ai-violet), var(--ai-coral), var(--ai-cyan), var(--ai-blue));
+    background-size: 260% 100%;
+    animation: aiShimmer 2.8s linear infinite;
+  }
+  .seg-track.s-vae .seg-fill { background: var(--ok); }
+
+  @keyframes aiShimmer {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 260% 50%; }
+  }
+
+  .gen-metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .metric-box {
+    background: var(--m3-surf-high);
+    border-radius: 14px;
+    padding: 8px 10px;
+    border: 1px solid var(--m3-outline);
+  }
+  .metric-k {
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    color: var(--m3-text-3);
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .metric-v {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--m3-text);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .gen-foot-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .bg-note {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--m3-text-2);
+    min-width: 0;
+  }
+  .bg-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--m3-primary);
+    flex-shrink: 0;
+  }
+
+  .btn-cancel {
+    position: relative;
+    overflow: hidden;
+    height: 36px;
+    padding: 0 18px;
+    border-radius: 999px;
+    border: 1px solid var(--m3-outline-strong);
+    background: var(--m3-surf-high);
+    color: var(--m3-text);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 140ms var(--ease-std), background-color 160ms ease;
+  }
+  .btn-cancel:active { transform: scale(0.95); background: var(--err-cont); color: var(--err); }
+
+  /* Result Footer */
+  .result-footer {
+    display: none;
+    padding: 12px 14px;
+    border-top: 1px solid var(--m3-outline);
+    background: var(--m3-surf);
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .result-footer.show { display: flex; }
+  .res-meta { min-width: 0; flex: 1; }
+  .res-prompt {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--m3-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .res-specs {
+    font-size: 11.5px;
+    color: var(--m3-text-3);
+    margin-top: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .res-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  /* Error Card */
+  .err-card {
+    display: none;
+    background: var(--err-cont);
+    border: 1px solid rgba(242, 184, 181, 0.35);
+    border-radius: 22px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .err-card.show { display: block; }
+  .err-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .err-title { font-size: 13.5px; font-weight: 600; color: var(--err); }
+  .err-log {
+    margin-top: 8px;
+    padding: 10px;
+    border-radius: 14px;
+    background: rgba(0, 0, 0, 0.32);
+    font-size: 10.5px;
+    color: var(--m3-text-2);
+    max-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+
+  /* ── Curated Presets Strip (M3 Expressive Cards) ──────── */
+  .presets-section {
+    margin-bottom: 14px;
+  }
+  .presets-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 4px 8px;
+  }
+  .presets-title {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--m3-text-2);
+  }
+  .presets-hint {
+    font-size: 11px;
+    color: var(--m3-text-3);
+  }
+  .presets-rail {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .presets-rail::-webkit-scrollbar { display: none; }
+
+  .preset-card {
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 8px 9px;
+    border-radius: 20px;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    cursor: pointer;
+    transition: transform 150ms var(--ease-std), background-color 180ms ease, border-color 180ms ease;
+  }
+  .preset-card:active { transform: scale(0.96); }
+  .preset-card.active {
+    background: var(--m3-sec-cont);
+    border-color: rgba(208, 188, 255, 0.45);
+  }
+
+  .preset-swatch {
+    width: 34px;
+    height: 34px;
+    border-radius: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #FFFFFF;
+    flex-shrink: 0;
+  }
+
+  .preset-copy {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+  }
+  .preset-name {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--m3-text);
+    white-space: nowrap;
+  }
+  .preset-meta {
+    font-size: 10.5px;
+    color: var(--m3-text-3);
+    margin-top: 1px;
+    white-space: nowrap;
+  }
+  .preset-card.active .preset-meta { color: var(--m3-on-sec-cont); }
+
+  /* ── M3 Composer Card ─────────────────────────────────── */
+  .composer {
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    border-radius: 28px;
+    padding: 14px;
+  }
+
+  /* M3 Segmented Pill Switch */
+  .mode-switch {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    background: var(--m3-surf-low);
+    border: 1px solid var(--m3-outline);
+    border-radius: 999px;
+    padding: 3px;
+    position: relative;
+    margin-bottom: 12px;
+  }
+  .mode-thumb {
+    position: absolute;
+    top: 3px;
+    bottom: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    background: var(--m3-sec-cont);
+    border-radius: 999px;
+    transition: transform 280ms var(--ease-spring);
+    will-change: transform;
+  }
+  .mode-switch.edit .mode-thumb { transform: translate3d(100%, 0, 0); }
+
+  .mode-btn {
+    position: relative;
+    z-index: 1;
+    height: 34px;
+    border: none;
+    background: transparent;
+    color: var(--m3-text-3);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: color 180ms ease;
+  }
+  .mode-btn.active { color: var(--m3-on-sec-cont); }
+
   .ref-bar {
-    display: none; align-items: center; gap: 10px;
-    padding: 8px 10px; margin-bottom: 8px;
-    background: var(--surface-inset);
-    border: 1px dashed #3D3831; border-radius: 10px;
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    margin-bottom: 10px;
+    border-radius: 18px;
+    background: var(--m3-surf-high);
+    border: 1px solid var(--m3-outline);
   }
   .ref-bar.show { display: flex; }
   .ref-thumb {
-    width: 40px; height: 40px; border-radius: 7px; object-fit: cover;
-    background: #24221F; border: 1px solid var(--border-hairline);
+    width: 44px; height: 44px;
+    border-radius: 12px;
+    background: var(--m3-bg);
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--m3-text-3);
+    overflow: hidden;
   }
-  .ref-info { flex: 1; min-width: 0; font-size: 12px; color: var(--text-secondary); }
-  .ref-pick-btn {
-    background: var(--surface-elevated); border: 1px solid var(--border-hairline);
-    color: var(--accent-amber); border-radius: 8px; padding: 6px 11px;
-    font-size: 12px; font-weight: 600; cursor: pointer;
+  .ref-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .ref-info { flex: 1; min-width: 0; }
+  .ref-name { font-size: 12.5px; font-weight: 600; color: var(--m3-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ref-hint { font-size: 11px; color: var(--m3-text-3); }
+
+  .prompt-wrap {
+    position: relative;
+    margin-bottom: 10px;
+  }
+  .prompt-box {
+    width: 100%;
+    min-height: 84px;
+    max-height: 160px;
+    padding: 13px 40px 13px 15px;
+    border-radius: 22px;
+    background: var(--m3-surf-high);
+    border: 1.5px solid transparent;
+    color: var(--m3-text);
+    font-family: var(--font-sans);
+    font-size: 14.5px;
+    line-height: 1.48;
+    resize: none;
+    outline: none;
+    user-select: text;
+    transition: border-color 200ms var(--ease-std), background-color 200ms ease;
+  }
+  .prompt-box::placeholder { color: var(--m3-text-3); }
+  .prompt-box:focus {
+    background: var(--m3-surf-highest);
+    border-color: var(--m3-primary);
   }
 
-  .prompt-input {
-    width: 100%; min-height: 58px; max-height: 112px;
-    background: transparent; border: none; outline: none; resize: none;
-    color: var(--text-primary); font-family: var(--font-sans);
-    font-size: 14.5px; line-height: 1.45;
-    padding: 2px 2px 8px;
+  .prompt-clear {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: none;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--m3-text-2);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .prompt-clear.show { display: flex; }
+
+  .config-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .cfg-chip {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    height: 46px;
+    padding: 0 14px;
+    border-radius: 18px;
+    background: var(--m3-surf-high);
+    border: 1px solid var(--m3-outline);
+    color: var(--m3-text);
+    cursor: pointer;
+    text-align: left;
+    transition: transform 140ms var(--ease-std), background-color 140ms ease;
+  }
+  .cfg-chip:active { transform: scale(0.97); background: var(--m3-surf-highest); }
+  .cfg-chip-text { min-width: 0; display: flex; flex-direction: column; }
+  .cfg-chip-k {
+    font-size: 10px;
+    font-weight: 600;
+    color: var(--m3-text-3);
+    line-height: 1.1;
+  }
+  .cfg-chip-v {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--m3-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 2px;
+  }
+
+  /* M3 Expressive AI Gradient Pill CTA */
+  .cta-btn {
+    position: relative;
+    overflow: hidden;
+    width: 100%;
+    height: 52px;
+    border-radius: 999px;
+    border: none;
+    background: linear-gradient(115deg, #4285F4 0%, #9B72CB 52%, #D96570 100%);
+    background-size: 180% 180%;
+    animation: ctaGlow 6s ease-in-out infinite alternate;
+    color: #FFFFFF;
+    font-size: 15px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: transform 160ms var(--ease-std), filter 160ms ease, opacity 180ms ease;
+  }
+  @keyframes ctaGlow {
+    0% { background-position: 0% 50%; }
+    100% { background-position: 100% 50%; }
+  }
+  .cta-btn:active:not(:disabled) { transform: scale(0.97); filter: brightness(1.06); }
+  .cta-btn:disabled {
+    background: var(--m3-surf-highest);
+    animation: none;
+    color: var(--m3-text-3);
+    cursor: not-allowed;
+  }
+  .cta-eta {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: rgba(20, 18, 24, 0.28);
+    color: #FFFFFF;
+  }
+  .cta-btn:disabled .cta-eta {
+    background: var(--m3-surf-high);
+    color: var(--m3-text-3);
+  }
+
+  /* ── Gallery View (M3 Tonal Cards) ────────────────────── */
+  .gal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .gal-title-wrap { display: flex; align-items: baseline; gap: 9px; }
+  .gal-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+  .gal-count { font-size: 12.5px; font-weight: 600; color: var(--m3-text-3); }
+
+  .filter-row {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
     scrollbar-width: none;
-  }
-  .prompt-input::-webkit-scrollbar { display: none; }
-  .prompt-input::placeholder { color: #6F6961; }
-
-  .composer-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding-top: 8px;
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    flex-wrap: wrap;
-  }
-  .pill-group { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-  .ctrl-pill {
-    display: inline-flex; align-items: center; gap: 6px;
-    padding: 7px 10px; border-radius: 10px;
-    background: var(--surface-elevated);
-    border: 1px solid var(--border-hairline);
-    color: var(--text-primary); font-size: 12px; font-weight: 500;
-    cursor: pointer; max-width: 190px;
-  }
-  .ctrl-pill span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ctrl-pill:active { border-color: var(--accent-amber); }
-
-  .cta-group { display: flex; align-items: center; gap: 9px; margin-left: auto; }
-  .est-label {
-    font-family: var(--font-mono); font-size: 11px; color: var(--accent-amber);
-    font-variant-numeric: tabular-nums;
-  }
-  .gen-btn {
-    background: linear-gradient(180deg, #FBD07E 0%, #F4B64E 100%);
-    color: #16130E; border: none; border-radius: 999px;
-    padding: 9px 18px; font-size: 13.5px; font-weight: 700;
-    cursor: pointer; box-shadow: 0 4px 16px rgba(248, 189, 91, 0.25);
-  }
-  .gen-btn:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
-  .gen-btn.stop {
-    background: rgba(240, 106, 106, 0.18);
-    border: 1px solid rgba(240, 106, 106, 0.5);
-    color: #FF9494; box-shadow: none;
-  }
-
-  /* Bottom Sheets & Lightbox */
-  .sheet-backdrop {
-    position: fixed; inset: 0; z-index: 50;
-    background: rgba(0, 0, 0, 0.68);
-    backdrop-filter: blur(4px);
-    display: none; align-items: flex-end; justify-content: center;
-  }
-  .sheet-backdrop.open { display: flex; }
-  .sheet {
-    width: 100%; max-width: 540px; max-height: 82vh; overflow-y: auto;
-    background: #1B1A18;
-    border: 1px solid var(--border-hairline);
-    border-bottom: none;
-    border-radius: 20px 20px 0 0;
-    padding: 16px 16px 24px;
-  }
-  .sheet-head {
-    display: flex; align-items: center; justify-content: space-between;
     margin-bottom: 14px;
   }
-  .sheet-title { font-size: 15px; font-weight: 700; }
-  .sheet-close {
-    background: var(--surface-elevated); border: 1px solid var(--border-hairline);
-    color: var(--text-secondary); width: 30px; height: 30px; border-radius: 50%;
-    font-size: 16px; cursor: pointer;
+  .filter-row::-webkit-scrollbar { display: none; }
+
+  .filter-chip {
+    position: relative;
+    overflow: hidden;
+    height: 34px;
+    padding: 0 15px;
+    border-radius: 999px;
+    border: 1px solid var(--m3-outline);
+    background: var(--m3-surf);
+    color: var(--m3-text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-std), background-color 160ms ease, color 160ms ease;
   }
-  .model-opt {
-    padding: 12px 13px; border-radius: 12px;
-    background: var(--surface-inset);
-    border: 1px solid var(--border-hairline);
-    margin-bottom: 9px; cursor: pointer;
-    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  .filter-chip:active { transform: scale(0.95); }
+  .filter-chip.active {
+    background: var(--m3-sec-cont);
+    border-color: rgba(208, 188, 255, 0.35);
+    color: var(--m3-on-sec-cont);
   }
-  .model-opt.selected {
-    border-color: var(--accent-amber);
-    background: rgba(248, 189, 91, 0.08);
+
+  .gal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
   }
-  .model-opt.disabled { opacity: 0.45; }
-  .model-name { font-size: 13.5px; font-weight: 650; color: var(--text-primary); }
-  .model-desc { font-size: 11.5px; color: var(--text-muted); margin-top: 3px; }
-  .model-tag {
-    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
-    padding: 4px 8px; border-radius: 999px;
-    background: rgba(104, 211, 145, 0.14); color: var(--ok);
+  @media (min-width: 600px) {
+    .gal-grid { grid-template-columns: repeat(3, 1fr); }
+  }
+
+  .gal-card {
+    position: relative;
+    aspect-ratio: 1 / 1;
+    border-radius: 22px;
+    overflow: hidden;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    cursor: pointer;
+    content-visibility: auto;
+    contain-intrinsic-size: 180px;
+    transition: transform 160ms var(--ease-std);
+  }
+  .gal-card:active { transform: scale(0.96); }
+  .gal-card img {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    opacity: 0;
+    transition: opacity 220ms ease;
+  }
+  .gal-card img.loaded { opacity: 1; }
+
+  .gal-badge {
+    position: absolute;
+    left: 9px;
+    bottom: 9px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(20, 18, 24, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: var(--m3-text);
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .gal-empty { padding: 60px 20px; text-align: center; color: var(--m3-text-3); }
+  .gal-empty-title { font-size: 14.5px; font-weight: 600; color: var(--m3-text-2); margin-top: 10px; }
+
+  /* ── Authentic Google Material 3 Bottom Navigation Bar ── */
+  .bottom-nav {
+    flex-shrink: 0;
+    height: 68px;
+    padding: 6px 20px 8px;
+    background: var(--m3-surf-low);
+    border-top: 1px solid var(--m3-outline);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    z-index: 20;
+  }
+
+  .nav-item {
+    border: none;
+    background: transparent;
+    color: var(--m3-text-2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .nav-pill {
+    position: relative;
+    width: 64px;
+    height: 32px;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color 180ms ease;
+  }
+  .nav-pill::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 999px;
+    background: var(--m3-sec-cont);
+    transform: scaleX(0.35);
+    opacity: 0;
+    transition: transform 280ms var(--ease-spring), opacity 180ms ease;
+    will-change: transform, opacity;
+  }
+  .nav-item.active .nav-pill::before {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  .nav-pill svg { position: relative; z-index: 1; }
+  .nav-item.active { color: var(--m3-text); }
+  .nav-item.active .nav-pill { color: var(--m3-on-sec-cont); }
+
+  .nav-badge {
+    position: absolute;
+    top: 2px;
+    right: 8px;
+    z-index: 2;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background: var(--m3-primary);
+    color: var(--m3-on-primary);
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* ── M3 Bottom Sheets (rounded-t-[32px]) ──────────────── */
+  .sheet-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.62);
+    z-index: 60;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 260ms var(--ease-accel);
+  }
+  .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+
+  .sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 65;
+    background: var(--m3-surf);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 32px 32px 0 0;
+    padding: 12px 20px 26px;
+    max-height: 84vh;
+    overflow-y: auto;
+    transform: translate3d(0, 105%, 0);
+    transition: transform 380ms var(--ease-decel);
+    will-change: transform;
+  }
+  .sheet.open { transform: translate3d(0, 0, 0); }
+
+  .sheet-handle {
+    width: 34px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(147, 143, 153, 0.45);
+    margin: 0 auto 16px;
+  }
+  .sheet-title {
+    font-size: 17px;
+    font-weight: 600;
+    color: var(--m3-text);
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .option-card {
+    position: relative;
+    overflow: hidden;
+    padding: 14px;
+    border-radius: 20px;
+    background: var(--m3-surf-high);
+    border: 1.5px solid transparent;
+    margin-bottom: 8px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    transition: transform 150ms var(--ease-std), background-color 160ms ease, border-color 160ms ease;
+  }
+  .option-card:active { transform: scale(0.98); }
+  .option-card.selected {
+    background: var(--m3-primary-cont);
+    border-color: var(--m3-primary);
+  }
+  .option-card.disabled { opacity: 0.4; pointer-events: none; }
+  .opt-name { font-size: 14px; font-weight: 600; color: var(--m3-text); }
+  .opt-desc { font-size: 12px; color: var(--m3-text-2); margin-top: 2px; }
+  .opt-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--m3-surf-highest);
+    color: var(--m3-text-2);
+    flex-shrink: 0;
+  }
+  .option-card.selected .opt-tag { background: var(--m3-primary); color: var(--m3-on-primary); }
+
+  .sec-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--m3-text-2);
+    margin: 16px 0 8px;
+  }
+  .sec-label:first-of-type { margin-top: 2px; }
+
+  .pill-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pill-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
+
+  .sel-pill {
+    position: relative;
+    overflow: hidden;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--m3-surf-high);
+    border: 1px solid var(--m3-outline);
+    color: var(--m3-text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 140ms var(--ease-std), background-color 160ms ease, color 160ms ease;
+  }
+  .sel-pill:active { transform: scale(0.95); }
+  .sel-pill.active {
+    background: var(--m3-primary);
+    border-color: transparent;
+    color: var(--m3-on-primary);
+  }
+
+  .range-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    background: var(--m3-surf-high);
+    border-radius: 18px;
+  }
+  .range-row input[type="range"] { flex: 1; accent-color: var(--m3-primary); }
+  .range-val { min-width: 44px; text-align: right; font-size: 13px; font-weight: 700; color: var(--m3-primary); }
+
+  .field-row { display: flex; gap: 8px; align-items: center; }
+  .text-input {
+    flex: 1;
+    height: 42px;
+    padding: 0 14px;
+    border-radius: 16px;
+    background: var(--m3-surf-high);
+    border: 1.5px solid transparent;
+    color: var(--m3-text);
+    font-size: 13.5px;
+    outline: none;
+    user-select: text;
+  }
+  .text-input:focus { border-color: var(--m3-primary); }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-top: 8px;
+    border-radius: 18px;
+    background: var(--m3-surf-high);
+    cursor: pointer;
+  }
+  .toggle-title { font-size: 13.5px; font-weight: 600; color: var(--m3-text); }
+  .toggle-sub { font-size: 11.5px; color: var(--m3-text-3); margin-top: 2px; }
+
+  /* Authentic M3 Switch */
+  .m3-switch {
+    width: 48px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--m3-surf-highest);
+    border: 2px solid var(--m3-text-3);
+    position: relative;
+    flex-shrink: 0;
+    transition: background-color 200ms ease, border-color 200ms ease;
+  }
+  .m3-switch::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 4px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--m3-text-3);
+    transition: transform 240ms var(--ease-spring), background-color 160ms ease, width 160ms ease, height 160ms ease, top 160ms ease;
+  }
+  .m3-switch.on {
+    background: var(--m3-primary);
+    border-color: var(--m3-primary);
+  }
+  .m3-switch.on::after {
+    width: 20px;
+    height: 20px;
+    top: 2px;
+    transform: translate3d(18px, 0, 0);
+    background: var(--m3-on-primary);
+  }
+
+  /* ── Full-Screen Gesture Lightbox Image Viewer ────────── */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    flex-direction: column;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 240ms var(--ease-decel);
+  }
+  .lightbox.open { pointer-events: auto; opacity: 1; }
+
+  .lb-bg {
+    position: absolute;
+    inset: 0;
+    background: #0D0B10;
+    transition: opacity 200ms ease;
+    will-change: opacity;
+  }
+
+  .lb-stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    touch-action: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 1;
+  }
+
+  .lb-img-wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    will-change: transform;
+  }
+  .lb-img-wrap.anim { transition: transform 280ms var(--ease-decel); }
+
+  .lb-img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    display: block;
+    pointer-events: none;
+  }
+
+  .lb-top {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 60px;
+    padding: 0 14px;
+    background: rgba(20, 18, 24, 0.88);
+    border-bottom: 1px solid var(--m3-outline);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 5;
+    transition: transform 240ms var(--ease-decel), opacity 200ms ease;
+  }
+  .lightbox.chrome-hidden .lb-top { transform: translate3d(0, -100%, 0); opacity: 0; pointer-events: none; }
+
+  .lb-counter { font-size: 14px; font-weight: 600; color: var(--m3-text); }
+  .lb-zoom-pill {
+    display: none;
+    margin-left: 8px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--m3-primary);
+    color: var(--m3-on-primary);
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .lb-zoom-pill.show { display: inline-block; }
+
+  .lb-bottom {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 12px 14px 16px;
+    background: rgba(20, 18, 24, 0.92);
+    border-top: 1px solid var(--m3-outline);
+    z-index: 5;
+    transition: transform 240ms var(--ease-decel), opacity 200ms ease;
+  }
+  .lightbox.chrome-hidden .lb-bottom { transform: translate3d(0, 100%, 0); opacity: 0; pointer-events: none; }
+
+  .lb-caption {
+    font-size: 12.5px;
+    color: var(--m3-text-2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 12px;
+    padding: 0 4px;
+  }
+
+  .lb-actions {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+  }
+  .lb-act {
+    position: relative;
+    overflow: hidden;
+    height: 50px;
+    border-radius: 16px;
+    background: var(--m3-surf);
+    border: 1px solid var(--m3-outline);
+    color: var(--m3-text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-std), background-color 140ms ease;
+  }
+  .lb-act:active { transform: scale(0.93); background: var(--m3-surf-high); }
+  .lb-act.danger { color: var(--err); }
+
+  .meta-kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .meta-kv { padding: 10px 12px; border-radius: 16px; background: var(--m3-surf-high); }
+  .meta-k { font-size: 10px; font-weight: 600; color: var(--m3-text-3); text-transform: uppercase; letter-spacing: 0.05em; }
+  .meta-v { font-size: 12.5px; font-weight: 600; color: var(--m3-text); margin-top: 2px; word-break: break-all; }
+  .meta-prompt-box {
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--m3-surf-high);
+    font-size: 13.5px;
+    color: var(--m3-text);
+    line-height: 1.5;
+    user-select: text;
+  }
+
+  /* M3 Snackbar / Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 84px;
+    transform: translate3d(-50%, 16px, 0);
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: var(--m3-text);
+    color: var(--m3-bg);
+    font-size: 13px;
+    font-weight: 600;
+    z-index: 120;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 180ms ease, transform 240ms var(--ease-spring);
     white-space: nowrap;
   }
-  .model-tag.missing { background: rgba(255,255,255,0.06); color: var(--text-muted); }
-
-  .cfg-section { margin-bottom: 15px; }
-  .cfg-label {
-    display: flex; justify-content: space-between;
-    font-size: 12px; font-weight: 600; color: var(--text-secondary);
-    margin-bottom: 8px;
-  }
-  .cfg-label .val { font-family: var(--font-mono); color: var(--accent-amber); }
-  .grid-pills { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-  .grid-pills.cols3 { grid-template-columns: repeat(3, 1fr); }
-  .grid-pills.cols2 { grid-template-columns: repeat(2, 1fr); }
-  .opt-pill {
-    padding: 9px 4px; text-align: center; border-radius: 10px;
-    background: var(--surface-inset); border: 1px solid var(--border-hairline);
-    color: var(--text-secondary); font-size: 12px; font-weight: 600; cursor: pointer;
-  }
-  .opt-pill.selected {
-    border-color: var(--accent-amber); color: var(--accent-amber);
-    background: var(--accent-amber-soft);
-  }
-  .opt-pill small { display: block; font-size: 9.5px; color: var(--text-muted); font-weight: 400; margin-top: 2px; }
-  input[type="range"] { width: 100%; accent-color: var(--accent-amber); }
-  .text-field {
-    width: 100%; padding: 9px 11px; border-radius: 10px;
-    background: var(--surface-inset); border: 1px solid var(--border-hairline);
-    color: var(--text-primary); font-size: 13px; outline: none;
-  }
-
-  /* Lightbox */
-  .lightbox {
-    position: fixed; inset: 0; z-index: 80;
-    background: rgba(10, 9, 8, 0.96);
-    display: none; flex-direction: column;
-  }
-  .lightbox.open { display: flex; }
-  .lb-top {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.08);
-  }
-  .lb-main {
-    flex: 1; display: flex; align-items: center; justify-content: center;
-    padding: 12px; overflow: hidden;
-  }
-  .lb-main img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
-  .lb-foot {
-    padding: 12px 16px 20px; border-top: 1px solid rgba(255,255,255,0.08);
-    font-size: 12px; color: var(--text-secondary);
-  }
+  .toast.show { opacity: 1; transform: translate3d(-50%, 0, 0); }
 </style>
 </head>
 <body>
+<!-- Ambient Flowing Google AI Aura -->
+<div class="ai-ambient" id="aiAmbient">
+  <div class="ai-orb o1"></div>
+  <div class="ai-orb o2"></div>
+  <div class="ai-orb o3"></div>
+</div>
+
 <div class="app">
-  <!-- Minimal Top Header -->
+  <!-- Material 3 Small Top App Bar -->
   <header class="topbar">
     <div class="brand">
-      <div class="brand-mark">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-          <path d="M12 2L14.8 9.2L22 12L14.8 14.8L12 22L9.2 14.8L2 12L9.2 9.2Z"/>
-        </svg>
-      </div>
-      <span>Qwen 2.1 NPU</span>
+      <svg class="brand-logo" viewBox="0 0 108 108" fill="none" aria-label="Qwen Studio Logo">
+        <defs>
+          <linearGradient id="hdrAiGrad" x1="56" y1="56" x2="82" y2="82" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#4285F4"/>
+            <stop offset="52%" stop-color="#9B72CB"/>
+            <stop offset="100%" stop-color="#D96570"/>
+          </linearGradient>
+        </defs>
+        <rect width="108" height="108" rx="24" fill="#1D1B20"/>
+        <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60"
+              stroke="#E6E1E5" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <rect x="38" y="38" width="14" height="14" rx="3" fill="#E6E1E5"/>
+        <rect x="56" y="38" width="14" height="14" rx="3" fill="#938F99"/>
+        <rect x="38" y="56" width="14" height="14" rx="3" fill="#938F99"/>
+        <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#hdrAiGrad)"/>
+      </svg>
+      <span class="brand-title">Qwen Studio</span>
     </div>
-    <div class="hw-pill" id="hwPill">
-      <span class="hw-dot" id="hwDot"></span>
-      <span id="hwText">NPU 890 · --°C</span>
+
+    <div class="top-right">
+      <div class="telem-chip mono" id="telemPill">
+        <span class="dot" id="telemDot"></span>
+        <span id="telemText">--° · --G</span>
+      </div>
+      <button class="m3-icon-btn" id="islandBtn" title="Dynamic Island / Live Alerts" aria-label="Live Alerts">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <rect x="3" y="8" width="18" height="8" rx="4"/>
+          <circle cx="8.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+          <path d="M13 12h4.5"/>
+        </svg>
+      </button>
     </div>
   </header>
 
-  <div class="notice-bar" id="permBanner" style="display:none;">
-    <span>Grant All-Files permission to load `/sdcard/Qwen21_NPU` models.</span>
-    <button class="notice-btn" onclick="AndroidBridge.openStoragePermission()">Allow</button>
-  </div>
-
-  <!-- Main Stage -->
-  <main class="stage" id="stage"></main>
-
-  <!-- Floating Bottom Composer (thechatr.ai Layout) -->
-  <section class="composer-dock">
-    <div class="folder-tabs">
-      <button class="folder-tab active" id="tabImage" onclick="switchTab('image')">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/>
-          <path d="M21 15l-5-5L5 21"/>
-        </svg>
-        Image
-      </button>
-      <button class="folder-tab" id="tabGallery" onclick="switchTab('gallery')">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
-          <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
-        </svg>
-        Gallery
-      </button>
-    </div>
-
-    <div class="composer-card">
-      <div class="mode-row">
-        <div class="seg-ctrl">
-          <button class="seg-btn active" id="modeT2I" onclick="setMode('t2i')">Text to image</button>
-          <button class="seg-btn" id="modeEdit" onclick="setMode('edit')">Image edit</button>
+  <main class="views">
+    <!-- ══ VIEW 1: STUDIO ══ -->
+    <section class="view active" id="viewStudio">
+      <div class="banner primary" id="storageBanner" style="display:none">
+        <div class="banner-copy">
+          <div class="banner-title">Cần quyền truy cập bộ nhớ</div>
+          <div class="banner-sub">Để đọc mô hình tại /sdcard/Qwen21_NPU và lưu ảnh.</div>
         </div>
-        <div class="opt-check checked" id="optCheck" onclick="toggleOptimize()">
-          <span class="opt-box">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5">
-              <polyline points="20 6 9 17 4 12"/>
-            </svg>
-          </span>
-          <span>Optimize prompt</span>
+        <div class="banner-actions">
+          <button class="m3-pill-btn tonal" id="btnGrantStorage">Cấp quyền</button>
         </div>
       </div>
 
-      <div class="ref-bar" id="refBar">
-        <img class="ref-thumb" id="refThumb" src="" alt="" style="display:none;" />
-        <div class="ref-info" id="refInfo">Select a reference image for Qwen Omni Edit</div>
-        <button class="ref-pick-btn" onclick="pickRef()">Choose</button>
-      </div>
-
-      <textarea id="promptInput" class="prompt-input" rows="2"
-        placeholder="Describe the image you have in mind..."></textarea>
-
-      <div class="composer-foot">
-        <div class="pill-group">
-          <button class="ctrl-pill" onclick="openSheet('modelSheet')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#F8BD5B" stroke-width="2">
-              <circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M4.9 4.9l2.8 2.8m8.6 8.6l2.8 2.8M2 12h4m12 0h4M4.9 19.1l2.8-2.8m8.6-8.6l2.8-2.8"/>
-            </svg>
-            <span id="modelPillLabel">Qwen Omni 8-Step</span>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9A938A" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-          </button>
-
-          <button class="ctrl-pill" onclick="openSheet('sizeSheet')">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#B4ACA3" stroke-width="2">
-              <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
-              <circle cx="9" cy="6" r="2" fill="#1C1B19"/><circle cx="15" cy="12" r="2" fill="#1C1B19"/><circle cx="11" cy="18" r="2" fill="#1C1B19"/>
-            </svg>
-            <span id="sizePillLabel">1:1 · 1K · 8st</span>
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#9A938A" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
+      <div class="banner" id="islandBanner" style="display:none">
+        <div class="banner-copy">
+          <div class="banner-title">Bật Dynamic Island (Live Alerts)</div>
+          <div class="banner-sub">Hiển thị tiến trình tạo ảnh trực tiếp trên đảo động Find X8.</div>
+        </div>
+        <div class="banner-actions">
+          <button class="m3-pill-btn tonal" id="btnEnableIsland">Cài đặt</button>
+          <button class="m3-pill-btn ghost" id="btnDismissIsland" aria-label="Đóng">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
           </button>
         </div>
-
-        <div class="cta-group">
-          <span class="est-label" id="estLabel">~6m</span>
-          <button class="gen-btn" id="genBtn" onclick="onGenClick()">Generate</button>
-        </div>
       </div>
-    </div>
-  </section>
-</div>
 
-<!-- Model Picker Bottom Sheet -->
-<div class="sheet-backdrop" id="modelSheet" onclick="if(event.target===this) closeSheets()">
-  <div class="sheet">
-    <div class="sheet-head">
-      <div class="sheet-title">Model & Quality Mode (NPU 890 8A8W)</div>
-      <button class="sheet-close" onclick="closeSheets()">×</button>
-    </div>
-    <div id="modelList"></div>
-  </div>
-</div>
-
-<!-- Aspect Ratio, Resolution & Sampler Settings Sheet -->
-<div class="sheet-backdrop" id="sizeSheet" onclick="if(event.target===this) closeSheets()">
-  <div class="sheet">
-    <div class="sheet-head">
-      <div class="sheet-title">Resolution & Sampling</div>
-      <button class="sheet-close" onclick="closeSheets()">×</button>
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>Aspect Ratio</span><span class="val" id="dimReadout">1024 × 1024</span></div>
-      <div class="grid-pills" id="aspectGrid"></div>
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>Resolution Tier (Native 1K fixes hands!)</span><span class="val" id="tierReadout">1K Native</span></div>
-      <div class="grid-pills cols3" id="tierGrid"></div>
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>v8 Quad-Core MDLA 5.5 + TaylorSeer</span><span class="val" id="taylorReadout">Balanced (35dB)</span></div>
-      <div class="grid-pills cols3" id="taylorGrid"></div>
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>1K Pipeline (Native Full 1K = Zero Artifacts)</span><span class="val" id="cascadeReadout">Native Full 1K</span></div>
-      <div class="grid-pills cols2" id="cascadeGrid"></div>
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>Sampling Steps</span><span class="val" id="stepsVal">8</span></div>
-      <input type="range" id="stepsSlider" min="3" max="35" step="1" value="8" oninput="onSliderChange()" />
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>True CFG Scale (1.0 for Turbo, 5.0 for Base)</span><span class="val" id="cfgVal">1.0</span></div>
-      <input type="range" id="cfgSlider" min="1.0" max="7.0" step="0.5" value="1.0" oninput="onSliderChange()" />
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>NPU 890 Boost Hint (100 = Turbo 4×MDLA 5.5)</span><span class="val" id="boostVal">100</span></div>
-      <input type="range" id="boostSlider" min="60" max="100" step="5" value="100" oninput="onSliderChange()" />
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>Seed (-1 = Random)</span></div>
-      <input type="number" class="text-field" id="seedInput" value="-1" placeholder="-1 for random" />
-    </div>
-
-    <div class="cfg-section">
-      <div class="cfg-label"><span>Negative Prompt (used when CFG &gt; 1.0)</span></div>
-      <input type="text" class="text-field" id="negInput" value="" placeholder='Leave empty for official " " single-space CFG' />
-    </div>
-  </div>
-</div>
-
-<!-- Fullscreen Lightbox -->
-<div class="lightbox" id="lightbox">
-  <div class="lb-top">
-    <span id="lbTitle" style="font-size:13px;font-weight:600;color:#F3EFEA;">Preview</span>
-    <div style="display:flex;gap:8px;">
-      <button class="mini-btn" onclick="lbUseAsEdit()">Edit this</button>
-      <button class="mini-btn" onclick="lbDelete()" style="color:#F06A6A;">Delete</button>
-      <button class="sheet-close" onclick="closeLightbox()">×</button>
-    </div>
-  </div>
-  <div class="lb-main"><img id="lbImg" src="" alt="" /></div>
-  <div class="lb-foot" id="lbMeta"></div>
-</div>
-
-<script>
-const ASPECTS = [
-  { id: '1:1',  r: [1, 1] },
-  { id: '3:4',  r: [3, 4] },
-  { id: '4:3',  r: [4, 3] },
-  { id: '9:16', r: [9, 16] },
-  { id: '16:9', r: [16, 9] },
-];
-const TIERS = [
-  { id: '512', label: '512', sub: 'Fast',   dims: { '1:1':[512,512], '3:4':[512,640], '4:3':[640,512], '9:16':[512,768], '16:9':[768,512] } },
-  { id: '768', label: '768', sub: 'High',   dims: { '1:1':[768,768], '3:4':[768,1024], '4:3':[1024,768], '9:16':[576,1024], '16:9':[1024,576] } },
-  { id: '1K',  label: '1K',  sub: 'Native', dims: { '1:1':[1024,1024], '3:4':[768,1024], '4:3':[1024,768], '9:16':[576,1024], '16:9':[1024,576] } },
-];
-
-const TAYLOR_OPTS = [
-  { id: 0, label: 'Exact',    sub: 'All 32L' },
-  { id: 1, label: 'Balanced', sub: '35dB Lossless' },
-  { id: 2, label: 'Turbo',    sub: 'Max Speed' },
-];
-const CASCADE_OPTS = [
-  { id: false, label: 'Native Full 1K', sub: 'Default · Max Fidelity' },
-  { id: true,  label: 'Cascade 512→1K', sub: 'Experimental' },
-];
-
-let state = {
-  tab: 'image',
-  mode: 't2i',
-  optimize: true,
-  aspect: '1:1',
-  tier: '1K',
-  modelId: 'ultra8',
-  steps: 8,
-  cfg: 1.0,
-  boost: 100,
-  taylorMode: 1,
-  cascade: false,
-  shiftTerminal: 0.0,
-  refPath: '',
-  refUrl: '',
-  models: [],
-  gen: { status: 'idle', phase: 'idle', percent: 0 },
-  gallery: [],
-  lastResult: null,
-  lbItem: null,
-};
-
-function getDims() {
-  const t = TIERS.find(x => x.id === state.tier) || TIERS[2];
-  return t.dims[state.aspect] || [1024, 1024];
-}
-
-function getSelectedModel() {
-  return state.models.find(m => m.id === state.modelId) || state.models.find(m => m.ready) || {
-    id: 'ultra8', label: 'Qwen 2.1 Omni · Ultra 8-Step', dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i8_8step',
-    defaultSteps: 8, defaultCfg: 1.0, shiftTerminal: 0.0, ready: true
-  };
-}
-
-function fmtSec(s) {
-  if (s == null || s < 0 || !isFinite(s)) return '--';
-  s = Math.round(s);
-  const m = Math.floor(s / 60), r = s % 60;
-  return m > 0 ? `${m}m ${String(r).padStart(2,'0')}s` : `${r}s`;
-}
-
-function updateEstimate() {
-  const [w, h] = getDims();
-  const cfgMult = state.cfg > 1.01 ? 2 : 1;
-  const tayFactor = state.taylorMode === 0 ? 1.0 : (state.taylorMode === 1 ? 0.72 : 0.62);
-  const vaeSec = w * h >= 1024 * 1024 ? 18.6 : (w * h >= 768 * 768 ? 14.0 : 4.8);
-  let est = 0;
-  if (state.cascade && (w >= 768 || h >= 768) && state.mode === 't2i') {
-    const baseSt = Math.min(state.steps, 4);
-    const refSt = state.steps >= 6 ? 3 : 2;
-    const sec1k = w * h >= 1024 * 1024 ? 44 : 26;
-    est = (baseSt * 10.5 * tayFactor + refSt * sec1k * (state.taylorMode >= 2 && refSt === 3 ? 0.72 : 1.0)) * cfgMult + vaeSec;
-  } else {
-    const chunks = Math.ceil(((w / 16) * (h / 16) + 96) / 1152);
-    const secPerPass = chunks === 1 ? 10.8 : (chunks === 3 ? 27 : 44);
-    est = state.steps * cfgMult * secPerPass * tayFactor + vaeSec;
-  }
-  document.getElementById('estLabel').textContent = '~' + fmtSec(est);
-  const tag = (state.cascade && (w >= 768 || h >= 768)) ? 'Cas' : `${state.steps}st`;
-  document.getElementById('sizePillLabel').textContent = `${state.aspect} · ${state.tier} · ${tag}`;
-  document.getElementById('dimReadout').textContent = `${w} × ${h}`;
-  document.getElementById('tierReadout').textContent = state.tier === '1K' ? '1K Native' : (state.tier + 'px');
-  document.getElementById('taylorReadout').textContent = (TAYLOR_OPTS.find(x => x.id === state.taylorMode) || TAYLOR_OPTS[1]).label;
-  document.getElementById('cascadeReadout').textContent = state.cascade ? 'Cascade 512→1K' : 'Native Full 1K';
-}
-
-function renderSheets() {
-  // Model list
-  const ml = document.getElementById('modelList');
-  ml.innerHTML = state.models.map(m => `
-    <div class="model-opt ${m.id === state.modelId ? 'selected' : ''} ${!m.ready ? 'disabled' : ''}"
-         onclick="${m.ready ? `selectModel('${m.id}')` : ''}">
-      <div>
-        <div class="model-name">${m.label}</div>
-        <div class="model-desc">${m.desc}</div>
+      <div class="err-card" id="errCard">
+        <div class="err-head">
+          <span class="err-title" id="errTitle">Lỗi quá trình tạo ảnh</span>
+          <div style="display:flex;gap:6px">
+            <button class="m3-pill-btn" id="btnCopyErr">Sao chép</button>
+            <button class="m3-pill-btn" id="btnCloseErr">Đóng</button>
+          </div>
+        </div>
+        <pre class="err-log mono" id="errLog"></pre>
       </div>
-      <span class="model-tag ${m.ready ? '' : 'missing'}">${m.ready ? 'NPU READY' : 'NOT INSTALLED'}</span>
-    </div>
-  `).join('');
 
-  const cur = getSelectedModel();
-  const shortName = cur.id === 'ultra8' ? 'Qwen Omni 8-Step' : (cur.id === 'base' ? 'Qwen Studio Base' : 'Qwen Turbo 4-Step');
-  document.getElementById('modelPillLabel').textContent = shortName;
+      <!-- Hero Stage with Flowing AI Aura -->
+      <div class="stage-shell" id="stageShell">
+        <div class="stage-aura-glow"></div>
+        <div class="stage-rim-clip"><div class="stage-rim-spin"></div></div>
+        <div class="stage-card">
+          <div class="stage-viewport" id="stageViewport">
+            <!-- Idle Empty Viewfinder -->
+            <div class="stage-empty" id="stageEmpty">
+              <svg class="empty-mark" viewBox="0 0 108 108" fill="none">
+                <defs>
+                  <linearGradient id="emptyAiGrad" x1="56" y1="56" x2="82" y2="82" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#4285F4"/>
+                    <stop offset="52%" stop-color="#9B72CB"/>
+                    <stop offset="100%" stop-color="#D96570"/>
+                  </linearGradient>
+                </defs>
+                <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60"
+                      stroke="#4A4458" stroke-width="5.5" stroke-linecap="round"/>
+                <rect x="38" y="38" width="14" height="14" rx="3" fill="#36343B"/>
+                <rect x="56" y="38" width="14" height="14" rx="3" fill="#2B2930"/>
+                <rect x="38" y="56" width="14" height="14" rx="3" fill="#2B2930"/>
+                <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#emptyAiGrad)"/>
+              </svg>
+              <div class="empty-title">Sẵn sàng sáng tạo trên NPU 890</div>
+              <div class="empty-sub mono">Chọn preset bên dưới hoặc nhập mô tả của bạn</div>
+            </div>
 
-  // Aspect pills
-  document.getElementById('aspectGrid').innerHTML = ASPECTS.map(a => `
-    <div class="opt-pill ${state.aspect === a.id ? 'selected' : ''}" onclick="setAspect('${a.id}')">${a.id}</div>
-  `).join('');
+            <!-- Dual-Buffer Cross-Fade Stage Images -->
+            <img class="stage-img" id="stageImgA" alt="Preview A">
+            <img class="stage-img" id="stageImgB" alt="Preview B">
 
-  // Tier pills
-  document.getElementById('tierGrid').innerHTML = TIERS.map(t => `
-    <div class="opt-pill ${state.tier === t.id ? 'selected' : ''}" onclick="setTier('${t.id}')">
-      ${t.label}<small>${t.sub}</small>
-    </div>
-  `).join('');
+            <!-- Flowing Google AI Multi-Blob Gradient Mesh (Before Step 1 Draft) -->
+            <div class="draft-placeholder hidden" id="draftPlaceholder">
+              <div class="mesh-blob b1"></div>
+              <div class="mesh-blob b2"></div>
+              <div class="mesh-blob b3"></div>
+              <div class="ai-wave-ring">
+                <svg width="32" height="32" viewBox="0 0 108 108" fill="none">
+                  <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60"
+                        stroke="#E6E1E5" stroke-width="6" stroke-linecap="round"/>
+                  <rect x="38" y="38" width="14" height="14" rx="3" fill="#E6E1E5"/>
+                  <rect x="56" y="38" width="14" height="14" rx="3" fill="#CAC4D0"/>
+                  <rect x="38" y="56" width="14" height="14" rx="3" fill="#CAC4D0"/>
+                  <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="#D0BCFF"/>
+                </svg>
+              </div>
+              <div class="draft-wait-title" id="draftWaitTitle">Đang phân tích ngữ cảnh...</div>
+              <div class="draft-wait-sub mono" id="draftWaitSub">Ảnh draft sẽ hiện trực tiếp ngay sau Step 1</div>
+            </div>
 
-  // TaylorSeer Speed Engine pills
-  document.getElementById('taylorGrid').innerHTML = TAYLOR_OPTS.map(t => `
-    <div class="opt-pill ${state.taylorMode === t.id ? 'selected' : ''}" onclick="setTaylor(${t.id})">
-      ${t.label}<small>${t.sub}</small>
-    </div>
-  `).join('');
-
-  // 1K Cascade pills
-  document.getElementById('cascadeGrid').innerHTML = CASCADE_OPTS.map(c => `
-    <div class="opt-pill ${state.cascade === c.id ? 'selected' : ''}" onclick="setCascade(${c.id})">
-      ${c.label}<small>${c.sub}</small>
-    </div>
-  `).join('');
-
-  document.getElementById('stepsSlider').value = state.steps;
-  document.getElementById('stepsVal').textContent = state.steps;
-  document.getElementById('cfgSlider').value = state.cfg;
-  document.getElementById('cfgVal').textContent = state.cfg.toFixed(1);
-  document.getElementById('boostSlider').value = state.boost;
-  document.getElementById('boostVal').textContent = state.boost;
-  updateEstimate();
-}
-
-function selectModel(id) {
-  const m = state.models.find(x => x.id === id);
-  if (!m) return;
-  state.modelId = m.id;
-  state.steps = m.defaultSteps;
-  state.cfg = m.defaultCfg;
-  state.shiftTerminal = m.shiftTerminal || 0.0;
-  renderSheets();
-  closeSheets();
-}
-
-function setAspect(id) { state.aspect = id; renderSheets(); }
-function setTier(id) { state.tier = id; renderSheets(); }
-function setTaylor(m) { state.taylorMode = m; renderSheets(); }
-function setCascade(b) { state.cascade = !!b; renderSheets(); }
-function onSliderChange() {
-  state.steps = parseInt(document.getElementById('stepsSlider').value, 10);
-  state.cfg = parseFloat(document.getElementById('cfgSlider').value);
-  state.boost = parseInt(document.getElementById('boostSlider').value, 10);
-  document.getElementById('stepsVal').textContent = state.steps;
-  document.getElementById('cfgVal').textContent = state.cfg.toFixed(1);
-  document.getElementById('boostVal').textContent = state.boost;
-  updateEstimate();
-}
-
-function setMode(m) {
-  state.mode = m;
-  document.getElementById('modeT2I').classList.toggle('active', m === 't2i');
-  document.getElementById('modeEdit').classList.toggle('active', m === 'edit');
-  document.getElementById('refBar').classList.toggle('show', m === 'edit');
-}
-function toggleOptimize() {
-  state.optimize = !state.optimize;
-  document.getElementById('optCheck').classList.toggle('checked', state.optimize);
-}
-function pickRef() {
-  if (window.AndroidBridge) AndroidBridge.pickReferenceImage();
-}
-window.onRefPicked = function(obj) {
-  state.refPath = obj.path;
-  state.refUrl = obj.url;
-  const img = document.getElementById('refThumb');
-  img.src = obj.url; img.style.display = 'block';
-  document.getElementById('refInfo').textContent = 'Reference attached · ready for Omni Edit';
-};
-
-function switchTab(t) {
-  state.tab = t;
-  document.getElementById('tabImage').classList.toggle('active', t === 'image');
-  document.getElementById('tabGallery').classList.toggle('active', t === 'gallery');
-  if (t === 'gallery') refreshGallery();
-  renderStage();
-}
-
-function openSheet(id) { renderSheets(); document.getElementById(id).classList.add('open'); }
-function closeSheets() { document.querySelectorAll('.sheet-backdrop').forEach(x => x.classList.remove('open')); }
-
-function setPromptSample(txt) {
-  document.getElementById('promptInput').value = txt;
-}
-
-function refreshGallery() {
-  try {
-    if (window.AndroidBridge) {
-      state.gallery = JSON.parse(AndroidBridge.getGallery() || '[]');
-      if (!state.lastResult && state.gallery.length > 0) {
-        state.lastResult = state.gallery[0];
-      }
-    }
-  } catch (e) {}
-}
-
-function renderStage() {
-  const stage = document.getElementById('stage');
-  const g = state.gen || { status: 'idle' };
-  const btn = document.getElementById('genBtn');
-  const dot = document.getElementById('hwDot');
-
-  if (g.status === 'running') {
-    btn.textContent = 'Stop';
-    btn.classList.add('stop');
-    dot.classList.add('busy');
-  } else {
-    btn.textContent = 'Generate';
-    btn.classList.remove('stop');
-    dot.classList.remove('busy');
-  }
-
-  if (state.tab === 'gallery') {
-    stage.classList.add('top-align');
-    if (!state.gallery.length) {
-      stage.innerHTML = `<div class="empty-hero"><h1>No images yet</h1><p>Generated images are automatically saved to /sdcard/Pictures/Qwen21_NPU.</p></div>`;
-      return;
-    }
-    stage.innerHTML = `<div class="gallery-grid">${state.gallery.map((item, idx) => {
-      const m = item.meta || {};
-      const cap = m.prompt || item.file;
-      const sub = m.width ? `${m.width}×${m.height} · ${m.steps}st · ${m.elapsedSec}s` : `${item.sizeKb} KB`;
-      return `<div class="gal-item" onclick="openLightbox(${idx})">
-        <img src="${item.url}" loading="lazy" />
-        <div class="gal-cap">${escapeHtml(cap)}</div>
-        <div class="gal-sub">${escapeHtml(sub)}</div>
-      </div>`;
-    }).join('')}</div>`;
-    return;
-  }
-
-  stage.classList.remove('top-align');
-
-  // RUNNING: Signature Live Step-by-Step Progress Card!
-  if (g.status === 'running') {
-    const pct = Math.max(0, Math.min(100, g.percent || 0));
-    const r = 26, circ = 2 * Math.PI * r;
-    const offset = circ * (1 - pct / 100);
-    const totalSteps = g.totalSteps || state.steps || 8;
-    const curStep = g.step || 0;
-    const curLayer = g.layer || 0;
-    const phase = g.phase || 'init';
-
-    const llmState = (phase === 'llm' || phase === 'init') ? 'active' : 'done';
-    const llmText = g.llmCached ? 'Cache HIT · 0.0s' : (llmState === 'done' ? `Done (${(g.llmSec||0).toFixed(1)}s)` : 'Qwen3VL-8B...');
-
-    const diffState = phase === 'diffusion' ? 'active' : (phase === 'vae' || phase === 'done' ? 'done' : '');
-    const diffText = phase === 'diffusion'
-      ? `Step ${curStep}/${totalSteps} · L${curLayer}/32` + (g.secPerStep ? ` · ${g.secPerStep}s/st` : '')
-      : (diffState === 'done' ? `${totalSteps}/${totalSteps} steps done` : `Queued (${totalSteps} steps)`);
-
-    const vaeState = phase === 'vae' ? 'active' : (phase === 'done' ? 'done' : '');
-    const vaeText = phase === 'vae'
-      ? `Tile ${g.vaeTile||1}/${g.vaeTiles||1} · Stage ${g.vaeStage||1}/6`
-      : 'Pure NPU 890 FP16';
-
-    let headline = g.phaseLabel || 'Initializing NPU 890...';
-    if (phase === 'diffusion') headline = `Step ${curStep} of ${totalSteps}`;
-    else if (phase === 'vae') headline = `WanVAE Tile ${g.vaeTile||1} of ${g.vaeTiles||1}`;
-
-    let subline = phase === 'diffusion'
-      ? `Layer ${curLayer} / 32 · 4×MDLA 5.5 INT8`
-      : (phase === 'vae' ? `Stage ${g.vaeStage||1} / 6 · 4×MDLA 5.5 FP16` : `${g.width||1024}×${g.height||1024} · Seed ${g.seed||''}`);
-
-    // Build per-step segments (cap visual blocks at 20 if 35 steps)
-    const segCount = Math.min(totalSteps, 20);
-    let segsHtml = '';
-    const totalPasses = g.totalPasses || totalSteps;
-    const curPass = g.pass || 0;
-    const overallStepFrac = phase === 'vae' ? segCount : (phase === 'diffusion' ? ((Math.max(0, curPass - 1) + curLayer / 32.0) / Math.max(1, totalPasses)) * segCount : 0);
-    for (let i = 0; i < segCount; i++) {
-      const fill = Math.max(0, Math.min(1, overallStepFrac - i)) * 100;
-      segsHtml += `<div class="step-seg"><div class="step-seg-fill" style="width:${fill.toFixed(1)}%"></div></div>`;
-    }
-
-    const layerPct = phase === 'diffusion' ? (curLayer / 32.0 * 100) : (phase === 'vae' ? ((g.vaeStage||0) / 6.0 * 100) : 0);
-    const layerLeft = phase === 'diffusion' ? `Current step layers (${curLayer}/32)` : (phase === 'vae' ? `Current tile stages (${g.vaeStage||0}/6)` : 'Preparing weights...');
-
-    stage.innerHTML = `
-      <div class="progress-card">
-        <div class="prog-head">
-          <div class="ring-wrap">
-            <svg viewBox="0 0 62 62">
-              <circle class="ring-bg" cx="31" cy="31" r="${r}"/>
-              <circle class="ring-fg" cx="31" cy="31" r="${r}" stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${offset.toFixed(1)}"/>
-            </svg>
-            <div class="ring-pct">${pct}%</div>
+            <!-- Top Stage HUD Pills -->
+            <div class="stage-hud" id="stageHud" style="display:none">
+              <div class="hud-pill mono ai" id="hudLeft">DRAFT · STEP 1/4</div>
+              <div class="hud-pill mono" id="hudRight">ETA --</div>
+            </div>
           </div>
-          <div class="prog-title-col">
-            <div class="prog-step-big">${escapeHtml(headline)}</div>
-            <div class="prog-sub">${escapeHtml(subline)}</div>
+
+          <!-- Per-Step Draft Filmstrip -->
+          <div class="filmstrip" id="filmstrip">
+            <span class="film-label mono">STEPS</span>
+            <div id="filmItems" style="display:flex;gap:7px"></div>
+            <button class="film-live-btn pinned mono" id="btnFilmLive">LIVE</button>
           </div>
-          <div class="prog-times">
-            <div class="prog-eta">ETA ${fmtSec(g.etaSec)}</div>
-            <div class="prog-elapsed">${fmtSec(g.elapsedSec)} elapsed</div>
+
+          <!-- Active Generation Telemetry Footer -->
+          <div class="gen-footer" id="genFooter">
+            <div class="gen-head">
+              <span class="gen-phase" id="genPhaseLabel">Khởi tạo NPU 890...</span>
+              <span class="gen-pct mono" id="genPct">0%</span>
+            </div>
+            <div class="seg-rail" aria-hidden="true">
+              <div class="seg-track s-llm"><div class="seg-fill" id="segLlm"></div></div>
+              <div class="seg-track s-dit"><div class="seg-fill" id="segDit"></div></div>
+              <div class="seg-track s-vae"><div class="seg-fill" id="segVae"></div></div>
+            </div>
+            <div class="gen-metrics mono">
+              <div class="metric-box">
+                <div class="metric-k">Tiến độ</div>
+                <div class="metric-v" id="mLayer">L0/32</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-k">Tốc độ</div>
+                <div class="metric-v" id="mSpeed">-- s/st</div>
+              </div>
+              <div class="metric-box">
+                <div class="metric-k">Nhiệt · TG</div>
+                <div class="metric-v" id="mTime">0s</div>
+              </div>
+            </div>
+            <div class="gen-foot-row">
+              <div class="bg-note">
+                <span class="bg-dot"></span>
+                <span>Chạy nền · Live Alerts trên Dynamic Island</span>
+              </div>
+              <button class="btn-cancel" id="btnCancel">Huỷ</button>
+            </div>
           </div>
-        </div>
 
-        <div class="step-segments">${segsHtml}</div>
-
-        <div class="layer-bar-row">
-          <span>${layerLeft}</span>
-          <span>${Math.round(layerPct)}%</span>
-        </div>
-        <div class="layer-track"><div class="layer-fill" style="width:${layerPct.toFixed(1)}%"></div></div>
-
-        <div class="pipeline-list">
-          <div class="pipe-row ${llmState}">
-            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">1. Text Encoder</span></div>
-            <span class="pipe-val">${escapeHtml(llmText)}</span>
-          </div>
-          <div class="pipe-row ${diffState}">
-            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">2. NPU Diffusion</span></div>
-            <span class="pipe-val">${escapeHtml(diffText)}</span>
-          </div>
-          <div class="pipe-row ${vaeState}">
-            <div class="pipe-left"><span class="pipe-dot"></span><span class="pipe-name">3. WanVAE Decode</span></div>
-            <span class="pipe-val">${escapeHtml(vaeText)}</span>
-          </div>
-        </div>
-
-        <div class="prog-foot">
-          <span class="prog-meta">${g.width||1024}×${g.height||1024} · ${g.tempC||'--'}°C · ${g.freeRamGb||'--'}G free</span>
-          <button class="cancel-btn" onclick="cancelGen()">Cancel</button>
-        </div>
-      </div>
-    `;
-    return;
-  }
-
-  // ERROR state
-  if (g.status === 'error') {
-    stage.innerHTML = `
-      <div class="error-card">
-        <div style="font-weight:700;margin-bottom:4px;">Generation Failed</div>
-        <div>${escapeHtml(g.phaseLabel || 'Unknown error')}</div>
-        <div class="error-log">${escapeHtml(g.error || '')}</div>
-      </div>
-    `;
-    return;
-  }
-
-  // Latest Result Preview
-  if (state.lastResult) {
-    const item = state.lastResult;
-    const m = item.meta || {};
-    const badge = m.width ? `${m.width}×${m.height} · ${m.steps}st` : 'NPU 890';
-    const stats = m.elapsedSec ? `${m.elapsedSec}s · ${m.tempC||'--'}°C · Seed ${m.seed}` : item.file;
-    stage.innerHTML = `
-      <div class="result-card">
-        <div class="result-img-wrap" onclick="openLightboxByFile('${escapeHtml(item.file)}')">
-          <img src="${item.url}" alt="Generated" />
-          <span class="result-badge">${escapeHtml(badge)}</span>
-        </div>
-        <div class="result-body">
-          <div class="result-prompt">${escapeHtml(m.prompt || item.file)}</div>
-          <div class="result-actions">
-            <span class="result-stats">${escapeHtml(stats)}</span>
-            <div class="mini-btns">
-              <button class="mini-btn" onclick="reuseMeta()">Reuse</button>
-              <button class="mini-btn" onclick="openLightboxByFile('${escapeHtml(item.file)}')">Zoom</button>
+          <!-- Latest Result Footer -->
+          <div class="result-footer" id="resultFooter">
+            <div class="res-meta">
+              <div class="res-prompt" id="resPrompt">--</div>
+              <div class="res-specs mono" id="resSpecs">--</div>
+            </div>
+            <div class="res-actions">
+              <button class="m3-icon-btn" id="btnResShare" title="Chia sẻ">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+              </button>
+              <button class="m3-icon-btn" id="btnResReuse" title="Dùng lại">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              </button>
+              <button class="m3-icon-btn" id="btnResEdit" title="Chỉnh sửa">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              </button>
             </div>
           </div>
         </div>
       </div>
-    `;
-    return;
-  }
 
-  // Clean Empty Hero
-  stage.innerHTML = `
-    <div class="empty-hero">
-      <h1>Create on MediaTek NPU 890</h1>
-      <p>100% offline BF16-grade Qwen-Image-2.1 Omni · Native 1K resolution · Zero GPU load.</p>
-      <div class="chip-row">
-        <button class="quick-chip" onclick="setPromptSample('A candid 35mm film portrait of a young woman holding a clear umbrella on a rainy neon-lit Tokyo street at night, bokeh lights reflecting on wet asphalt, crisp natural skin')">Tokyo Rain 35mm</button>
-        <button class="quick-chip" onclick="setPromptSample('Studio editorial portrait of an orange tabby cat wearing glowing cyberpunk visor, holding a wooden sign reading NPU 890, ultra sharp fur')">Cyber Cat NPU 890</button>
+      <!-- Curated One-Tap Presets Strip -->
+      <div class="presets-section">
+        <div class="presets-head">
+          <span class="presets-title">Preset tạo ảnh nhanh</span>
+          <span class="presets-hint">Chạm để nạp prompt & cấu hình</span>
+        </div>
+        <div class="presets-rail" id="presetsRail"></div>
       </div>
+
+      <!-- Material 3 Composer Card -->
+      <div class="composer">
+        <div class="mode-switch" id="modeSwitch">
+          <div class="mode-thumb"></div>
+          <button class="mode-btn active" id="btnModeGen">Tạo ảnh</button>
+          <button class="mode-btn" id="btnModeEdit">Chỉnh sửa ảnh</button>
+        </div>
+
+        <div class="ref-bar" id="refBar">
+          <div class="ref-thumb" id="refThumb">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+          </div>
+          <div class="ref-info">
+            <div class="ref-name" id="refName">Chưa chọn ảnh gốc</div>
+            <div class="ref-hint">Chọn từ thiết bị hoặc ảnh trong thư viện</div>
+          </div>
+          <button class="m3-pill-btn" id="btnPickRef">Chọn ảnh</button>
+          <button class="m3-pill-btn ghost" id="btnClearRef" style="display:none" aria-label="Xoá ảnh gốc">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="prompt-wrap">
+          <textarea class="prompt-box" id="promptInput" rows="3" placeholder="Mô tả cảnh vật, ánh sáng, chất liệu, góc máy..."></textarea>
+          <button class="prompt-clear" id="btnClearPrompt" aria-label="Xoá prompt">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div class="config-row">
+          <button class="cfg-chip" id="btnOpenModel">
+            <div class="cfg-chip-text">
+              <span class="cfg-chip-k">Mô hình NPU</span>
+              <span class="cfg-chip-v" id="chipModelVal">Fast 4-Step</span>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#938F99" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <button class="cfg-chip" id="btnOpenParams">
+            <div class="cfg-chip-text">
+              <span class="cfg-chip-k">Khung & Tinh chỉnh</span>
+              <span class="cfg-chip-v mono" id="chipParamVal">512px · 4st · T1</span>
+            </div>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#938F99" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+        </div>
+
+        <button class="cta-btn" id="btnGenerate">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z"/>
+          </svg>
+          <span id="ctaLabel">Tạo ảnh</span>
+          <span class="cta-eta mono" id="ctaEta">~44s</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- ══ VIEW 2: GALLERY ══ -->
+    <section class="view" id="viewGallery">
+      <div class="gal-head">
+        <div class="gal-title-wrap">
+          <h1 class="gal-title">Thư viện</h1>
+          <span class="gal-count mono" id="galCount">0 ảnh</span>
+        </div>
+        <button class="m3-pill-btn" id="btnRefreshGal">Làm mới</button>
+      </div>
+
+      <div class="filter-row" id="galFilters">
+        <button class="filter-chip active" data-filter="all">Tất cả</button>
+        <button class="filter-chip" data-filter="1k">1K HD</button>
+        <button class="filter-chip" data-filter="512">512px</button>
+        <button class="filter-chip" data-filter="wide">Khổ rộng / Dọc</button>
+      </div>
+
+      <div class="gal-grid" id="galGrid"></div>
+      <div class="gal-empty" id="galEmpty" style="display:none">
+        <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#4A4458" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        <div class="gal-empty-title">Chưa có ảnh nào trong mục này</div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Authentic Google Material 3 Bottom Navigation Bar -->
+  <nav class="bottom-nav">
+    <button class="nav-item active" id="navStudio">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+      </div>
+      <span>Studio</span>
+    </button>
+    <button class="nav-item" id="navGallery">
+      <div class="nav-pill">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        <span class="nav-badge mono" id="navGalCount">0</span>
+      </div>
+      <span>Thư viện</span>
+    </button>
+  </nav>
+</div>
+
+<!-- ══ MATERIAL 3 BOTTOM SHEETS ══ -->
+<div class="sheet-backdrop" id="sheetBackdrop"></div>
+
+<div class="sheet" id="sheetModel">
+  <div class="sheet-handle"></div>
+  <div class="sheet-title">
+    <span>Mô hình NPU 890</span>
+    <span class="mono" style="font-size:11.5px;color:var(--m3-text-3)">4× MDLA INT8</span>
+  </div>
+  <div id="modelList"></div>
+</div>
+
+<div class="sheet" id="sheetParams">
+  <div class="sheet-handle"></div>
+  <div class="sheet-title">
+    <span>Khung hình & Tinh chỉnh</span>
+    <button class="m3-pill-btn tonal" id="btnCloseParams">Xong</button>
+  </div>
+
+  <div class="sec-label">Độ phân giải & Tỷ lệ</div>
+  <div class="pill-grid cols-2" id="resGrid">
+    <button class="sel-pill mono" data-w="512" data-h="512">1:1 · 512px</button>
+    <button class="sel-pill mono" data-w="1024" data-h="1024">1:1 · 1024px</button>
+    <button class="sel-pill mono" data-w="768" data-h="1024">3:4 · 768×1024</button>
+    <button class="sel-pill mono" data-w="1024" data-h="768">4:3 · 1024×768</button>
+  </div>
+
+  <div class="sec-label">Số bước khử nhiễu (Steps)</div>
+  <div class="range-row">
+    <input type="range" id="stepsRange" min="3" max="35" step="1" value="4">
+    <span class="range-val mono" id="stepsVal">4 st</span>
+  </div>
+
+  <div class="sec-label">Tăng tốc TaylorSeer</div>
+  <div class="pill-grid" id="taylorGrid">
+    <button class="sel-pill" data-t="0">Chuẩn (T0)</button>
+    <button class="sel-pill active" data-t="1">Cân bằng (T1)</button>
+    <button class="sel-pill" data-t="2">Siêu tốc (T2)</button>
+  </div>
+
+  <div class="sec-label">Seed (để trống để ngẫu nhiên)</div>
+  <div class="field-row">
+    <input class="text-input mono" id="seedInput" type="number" inputmode="numeric" placeholder="Ngẫu nhiên (-1)">
+    <button class="m3-pill-btn" id="btnRandSeed">Ngẫu nhiên</button>
+  </div>
+
+  <div class="sec-label">Tùy chọn nâng cao</div>
+  <div class="toggle-row" id="togOptimize">
+    <div>
+      <div class="toggle-title">Tối ưu chi tiết prompt</div>
+      <div class="toggle-sub">Bổ sung ánh sáng tự nhiên & kết cấu sắc nét</div>
     </div>
-  `;
-}
+    <div class="m3-switch" id="swOptimize"></div>
+  </div>
+  <div class="toggle-row" id="togCascade">
+    <div>
+      <div class="toggle-title">Cascade 512→1024 (nhanh hơn)</div>
+      <div class="toggle-sub">Tắt để giữ chất lượng Native 1K sắc nét nhất</div>
+    </div>
+    <div class="m3-switch" id="swCascade"></div>
+  </div>
+</div>
 
-function reuseMeta() {
-  if (!state.lastResult || !state.lastResult.meta) return;
-  const m = state.lastResult.meta;
-  if (m.prompt) document.getElementById('promptInput').value = m.prompt;
-  if (m.seed) document.getElementById('seedInput').value = m.seed;
-}
+<div class="sheet" id="sheetInfo">
+  <div class="sheet-handle"></div>
+  <div class="sheet-title">
+    <span>Thông tin ảnh</span>
+    <button class="m3-pill-btn tonal" id="btnCopyMetaPrompt">Sao chép prompt</button>
+  </div>
+  <div class="meta-prompt-box" id="infoPrompt">--</div>
+  <div class="meta-kv-grid mono" id="infoGrid"></div>
+</div>
 
-function onGenClick() {
-  if (state.gen && state.gen.status === 'running') {
-    cancelGen();
-    return;
-  }
-  const prompt = document.getElementById('promptInput').value.trim();
-  if (!prompt) {
-    document.getElementById('promptInput').focus();
-    return;
-  }
-  const [w, h] = getDims();
-  const model = getSelectedModel();
-  const seedVal = parseInt(document.getElementById('seedInput').value, 10);
-  const cfgObj = {
-    prompt,
-    negPrompt: document.getElementById('negInput').value,
-    modelId: model.id,
-    dlaDir: model.dlaDir,
-    width: w,
-    height: h,
-    steps: state.steps,
-    cfg: state.cfg,
-    shiftTerminal: state.shiftTerminal,
-    boost: state.boost,
-    taylorMode: state.taylorMode,
-    cascade: state.cascade,
-    seed: isNaN(seedVal) ? -1 : seedVal,
-    optimizePrompt: state.optimize,
-    refImagePath: state.mode === 'edit' ? state.refPath : '',
+<!-- ══ FULL-SCREEN GESTURE LIGHTBOX VIEWER ══ -->
+<div class="lightbox" id="lightbox">
+  <div class="lb-bg" id="lbBg"></div>
+
+  <div class="lb-top">
+    <div style="display:flex;align-items:center;gap:10px">
+      <button class="m3-icon-btn" id="lbClose" aria-label="Đóng">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+      <span class="lb-counter mono" id="lbCounter">1 / 1</span>
+      <span class="lb-zoom-pill mono" id="lbZoomPill">1.0×</span>
+    </div>
+    <button class="m3-icon-btn" id="lbInfo" aria-label="Thông tin">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+    </button>
+  </div>
+
+  <div class="lb-stage" id="lbStage">
+    <div class="lb-img-wrap" id="lbImgWrap">
+      <img class="lb-img" id="lbImg" alt="Full resolution preview">
+    </div>
+  </div>
+
+  <div class="lb-bottom">
+    <div class="lb-caption" id="lbCaption">--</div>
+    <div class="lb-actions">
+      <button class="lb-act" id="lbShare">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+        <span>Chia sẻ</span>
+      </button>
+      <button class="lb-act" id="lbReuse">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Dùng lại</span>
+      </button>
+      <button class="lb-act" id="lbEdit">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>Sửa ảnh</span>
+      </button>
+      <button class="lb-act" id="lbCopy">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <span>Copy</span>
+      </button>
+      <button class="lb-act danger" id="lbDelete">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+        <span>Xoá</span>
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  const Bridge = window.AndroidBridge || null;
+  const $ = (id) => document.getElementById(id);
+
+  // ── Curated Image Presets ────────────────────────────────
+  const PRESETS = [
+    {
+      id: 'tokyo1k',
+      name: 'Tokyo Đêm Mưa',
+      meta: '1K · 8st',
+      grad: 'linear-gradient(135deg,#3B82F6,#8B5CF6)',
+      icon: '<path d="M12 3v18M4 9l8-6 8 6M6 19h12"/>',
+      modelId: 'ultra8', width: 1024, height: 1024, steps: 8, taylorMode: 1,
+      prompt: 'A cinematic street photo of a young woman holding a clear umbrella in a neon-lit rain-soaked Tokyo alley at night, vibrant bokeh reflections on wet asphalt, shallow depth of field, 35mm film photography, natural skin texture, sharp focus'
+    },
+    {
+      id: 'leica',
+      name: 'Chân dung Leica',
+      meta: '3:4 · 8st',
+      grad: 'linear-gradient(135deg,#F59E0B,#EC4899)',
+      icon: '<circle cx="12" cy="10" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
+      modelId: 'ultra8', width: 768, height: 1024, steps: 8, taylorMode: 1,
+      prompt: 'Editorial golden hour portrait of an East Asian woman near a cafe window, soft warm sunlight catching hair strands, authentic skin pores, Leica M11 50mm f/1.4 Summilux bokeh, subtle Kodak Portra 400 tones, photorealistic'
+    },
+    {
+      id: 'ghibli',
+      name: 'Anime Ghibli',
+      meta: '4:3 · 8st',
+      grad: 'linear-gradient(135deg,#10B981,#38BDF8)',
+      icon: '<path d="M3 17l5-6 4 4 4-6 5 8H3z"/>',
+      modelId: 'ultra8', width: 1024, height: 768, steps: 8, taylorMode: 1,
+      prompt: 'Hand-painted anime film still of a quiet Japanese seaside train station on a lush summer afternoon, towering luminous cumulus clouds over sparkling ocean, wind rustling green grass, Studio Ghibli watercolor gouache aesthetic, crisp details'
+    },
+    {
+      id: 'product',
+      name: 'Sản phẩm Studio',
+      meta: '1K · 8st',
+      grad: 'linear-gradient(135deg,#6366F1,#A855F7)',
+      icon: '<rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="12" cy="12" r="3"/>',
+      modelId: 'ultra8', width: 1024, height: 1024, steps: 8, taylorMode: 1,
+      prompt: 'Commercial luxury studio product photography of matte obsidian minimalist wireless headphones resting on a dark basalt stone pedestal, crisp sculptural rim lighting, soft micro-texture on brushed aluminum, ultra sharp 85mm macro'
+    },
+    {
+      id: 'arch',
+      name: 'Kiến trúc Tối giản',
+      meta: '3:4 · 8st',
+      grad: 'linear-gradient(135deg,#64748B,#94A3B8)',
+      icon: '<path d="M4 20V8l8-4 8 4v12M9 20v-6h6v6"/>',
+      modelId: 'ultra8', width: 768, height: 1024, steps: 8, taylorMode: 1,
+      prompt: 'Minimalist Japanese architectural concrete and warm cedar pavilion beside a still misty mountain lake at dawn, clean geometric lines, soft diffused overcast light reflecting on calm water, Architectural Digest photography'
+    },
+    {
+      id: 'catfast',
+      name: 'Mèo Nắng Sớm',
+      meta: '512 · 4st',
+      grad: 'linear-gradient(135deg,#FB923C,#F472B6)',
+      icon: '<path d="M6 10l-1-5 4 2h6l4-2-1 5a6 6 0 0 1-12 0z"/>',
+      modelId: 'turbo4', width: 512, height: 512, steps: 4, taylorMode: 1,
+      prompt: 'A fluffy orange tabby cat resting peacefully on a warm sunlit oak windowsill, golden morning sunlight illuminating soft whiskers and fur, cozy blurred window curtains, photorealistic, sharp focus'
+    },
+    {
+      id: 'macro',
+      name: 'Macro Thiên nhiên',
+      meta: '512 · 4st',
+      grad: 'linear-gradient(135deg,#22C55E,#06B6D4)',
+      icon: '<path d="M12 3c4 4 6 8 6 11a6 6 0 1 1-12 0c0-3 2-7 6-11z"/>',
+      modelId: 'turbo4', width: 512, height: 512, steps: 4, taylorMode: 1,
+      prompt: 'Ultra-sharp macro photograph of crystal-clear morning dewdrops clinging to emerald green fern fronds, soft golden backlight creating dreamy circular bokeh in the misty forest background, natural colors, 100mm macro lens'
+    }
+  ];
+
+  // ── App State ────────────────────────────────────────────
+  const state = {
+    tab: 'studio',
+    mode: 'gen',
+    activePresetId: null,
+    telemetry: null,
+    gen: { status: 'idle', phase: 'idle', percent: 0 },
+    gallery: [],
+    galFilter: 'all',
+    islandDismissed: false,
+    modelId: 'turbo4',
+    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i8',
+    width: 512,
+    height: 512,
+    steps: 4,
+    cfg: 1.0,
+    shiftTerminal: 0.0,
+    taylorMode: 1,
+    seed: '',
+    optimizePrompt: false,
+    cascade: false,
+    refImagePath: '',
+    refImageUrl: '',
+    refImageName: '',
+    stageActiveBuf: 'A',
+    currentStageUrl: '',
+    filmPinnedLive: true,
+    filmSelectedStep: null,
+    lastPreviewCount: 0,
+    openSheet: null,
+    lbOpen: false,
+    lbList: [],
+    lbIdx: 0,
+    lbChromeHidden: false
   };
-  state.tab = 'image';
-  document.getElementById('tabImage').classList.add('active');
-  document.getElementById('tabGallery').classList.remove('active');
-  if (window.AndroidBridge) {
-    AndroidBridge.startGeneration(JSON.stringify(cfgObj));
+
+  function haptic(kind) {
+    try { Bridge && Bridge.haptic && Bridge.haptic(kind || 'tick'); } catch (_) {}
   }
-}
 
-function cancelGen() {
-  if (window.AndroidBridge) AndroidBridge.cancelGeneration();
-}
+  // Origin-Aware Material 3 Tactile Ripple
+  function attachRipple(el, evt) {
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2.1;
+    const cx = evt && evt.clientX ? evt.clientX : (rect.left + rect.width / 2);
+    const cy = evt && evt.clientY ? evt.clientY : (rect.top + rect.height / 2);
+    const sp = document.createElement('span');
+    sp.className = 'm3-ripple';
+    sp.style.width = sp.style.height = size + 'px';
+    sp.style.left = (cx - rect.left - size / 2) + 'px';
+    sp.style.top = (cy - rect.top - size / 2) + 'px';
+    el.appendChild(sp);
+    requestAnimationFrame(() => {
+      sp.style.transform = 'scale(1)';
+      sp.style.opacity = '0';
+    });
+    setTimeout(() => sp.remove(), 540);
+  }
 
-function openLightbox(idx) {
-  const item = state.gallery[idx];
-  if (!item) return;
-  state.lbItem = item;
-  const m = item.meta || {};
-  document.getElementById('lbImg').src = item.url;
-  document.getElementById('lbTitle').textContent = m.width ? `${m.width}×${m.height} · ${m.steps} steps · Seed ${m.seed}` : item.file;
-  document.getElementById('lbMeta').textContent = m.prompt || item.file;
-  document.getElementById('lightbox').classList.add('open');
-}
-function openLightboxByFile(file) {
-  refreshGallery();
-  const idx = state.gallery.findIndex(x => x.file === file);
-  if (idx >= 0) openLightbox(idx);
-}
-function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
-function lbUseAsEdit() {
-  if (!state.lbItem) return;
-  state.refPath = '/sdcard/Pictures/Qwen21_NPU/' + state.lbItem.file;
-  state.refUrl = state.lbItem.url;
-  const img = document.getElementById('refThumb');
-  img.src = state.lbItem.url; img.style.display = 'block';
-  document.getElementById('refInfo').textContent = 'Using ' + state.lbItem.file;
-  setMode('edit');
-  closeLightbox();
-  switchTab('image');
-}
-function lbDelete() {
-  if (!state.lbItem) return;
-  if (window.AndroidBridge) AndroidBridge.deleteImage(state.lbItem.file);
-  if (state.lastResult && state.lastResult.file === state.lbItem.file) state.lastResult = null;
-  closeLightbox();
-  refreshGallery();
-  renderStage();
-}
+  document.addEventListener('pointerdown', (e) => {
+    const t = e.target.closest('.cta-btn, .m3-pill-btn, .m3-icon-btn, .preset-card, .cfg-chip, .filter-chip, .option-card, .sel-pill, .btn-cancel, .lb-act');
+    if (t && !t.disabled) attachRipple(t, e);
+  }, { passive: true });
 
-function escapeHtml(s) {
-  return String(s || '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-}
+  let toastTimer = null;
+  function showToast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
+  }
 
-window.onTelemetry = function(t) {
-  if (!t) return;
-  document.getElementById('hwText').textContent = `NPU 890 · ${t.tempC}°C · ${t.freeRamGb}G`;
-  document.getElementById('permBanner').style.display = t.hasStorage ? 'none' : 'flex';
-  if (t.models && t.models.length) {
-    const firstLoad = state.models.length === 0;
-    state.models = t.models;
-    if (firstLoad) {
-      const best = t.models.find(m => m.ready) || t.models[0];
-      if (best) {
-        state.modelId = best.id;
-        state.steps = best.defaultSteps;
-        state.cfg = best.defaultCfg;
-        state.shiftTerminal = best.shiftTerminal || 0.0;
+  function fmtSec(s) {
+    if (s == null || s < 0 || !isFinite(s)) return '--';
+    s = Math.round(s);
+    if (s < 60) return s + 's';
+    const m = Math.floor(s / 60), r = s % 60;
+    return m + 'm' + (r < 10 ? '0' : '') + r + 's';
+  }
+
+  function estimateSeconds() {
+    const px = state.width * state.height;
+    const is1k = px >= 750000;
+    const st = state.steps;
+    if (is1k) {
+      if (state.cascade) return Math.round(st * 12 + 24);
+      const perStep = state.taylorMode === 2 ? 25 : (state.taylorMode === 1 ? 32 : 38);
+      return Math.round(st * perStep + 22);
+    }
+    const perStep = state.taylorMode === 2 ? 7.8 : (state.taylorMode === 1 ? 9.5 : 11.2);
+    return Math.round(st * perStep + 6);
+  }
+
+  // ── Render Curated Presets Rail ──────────────────────────
+  function renderPresets() {
+    const rail = $('presetsRail');
+    rail.innerHTML = '';
+    PRESETS.forEach(p => {
+      const card = document.createElement('button');
+      card.className = 'preset-card' + (state.activePresetId === p.id ? ' active' : '');
+      card.innerHTML = `
+        <div class="preset-swatch" style="background:${p.grad}">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p.icon}</svg>
+        </div>
+        <div class="preset-copy">
+          <span class="preset-name">${escapeHtml(p.name)}</span>
+          <span class="preset-meta mono">${escapeHtml(p.meta)}</span>
+        </div>
+      `;
+      card.onclick = () => applyPreset(p);
+      rail.appendChild(card);
+    });
+  }
+
+  function applyPreset(p) {
+    haptic('click');
+    state.activePresetId = p.id;
+    $('promptInput').value = p.prompt;
+    state.width = p.width;
+    state.height = p.height;
+    state.steps = p.steps;
+    state.taylorMode = p.taylorMode;
+    const models = (state.telemetry && state.telemetry.models) || [];
+    const targetM = models.find(m => m.id === p.modelId && m.ready);
+    if (targetM) {
+      state.modelId = targetM.id;
+      state.dlaDir = targetM.dlaDir;
+      state.cfg = targetM.defaultCfg;
+      state.shiftTerminal = targetM.shiftTerminal || 0;
+    }
+    setMode('gen');
+    renderPresets();
+    renderModelSheet();
+    renderControls();
+    showToast(`Preset: ${p.name} (${p.meta})`);
+  }
+
+  // ── Dual-Buffer Zero-Flicker Cross-Fade Stage Loader ─────
+  let stageLoadTicket = 0;
+  function setStageImage(url, clickable) {
+    if (!url) {
+      state.currentStageUrl = '';
+      $('stageImgA').classList.remove('visible', 'clickable');
+      $('stageImgB').classList.remove('visible', 'clickable');
+      return;
+    }
+    if (url === state.currentStageUrl) {
+      const cur = state.stageActiveBuf === 'A' ? $('stageImgA') : $('stageImgB');
+      cur.classList.toggle('clickable', !!clickable);
+      return;
+    }
+    const ticket = ++stageLoadTicket;
+    const nextBuf = state.stageActiveBuf === 'A' ? 'B' : 'A';
+    const nextEl = nextBuf === 'A' ? $('stageImgA') : $('stageImgB');
+    const prevEl = state.stageActiveBuf === 'A' ? $('stageImgA') : $('stageImgB');
+
+    const loader = new Image();
+    loader.onload = () => {
+      if (ticket !== stageLoadTicket) return;
+      nextEl.src = url;
+      nextEl.classList.toggle('clickable', !!clickable);
+      const reveal = () => {
+        if (ticket !== stageLoadTicket) return;
+        nextEl.classList.add('visible');
+        prevEl.classList.remove('visible', 'clickable');
+        state.stageActiveBuf = nextBuf;
+        state.currentStageUrl = url;
+      };
+      if (nextEl.decode) nextEl.decode().then(reveal).catch(reveal);
+      else requestAnimationFrame(reveal);
+    };
+    loader.src = url;
+  }
+
+  function updateStageAspect(w, h) {
+    const vp = $('stageViewport');
+    vp.classList.remove('landscape', 'portrait');
+    if (w > h) vp.classList.add('landscape');
+    else if (h > w) vp.classList.add('portrait');
+  }
+
+  // ── Render Controls ──────────────────────────────────────
+  function renderControls() {
+    const models = (state.telemetry && state.telemetry.models) || [];
+    const curModel = models.find(m => m.id === state.modelId);
+    $('chipModelVal').textContent = curModel ? curModel.label : (state.modelId === 'ultra8' ? 'Ultra 8-Step' : 'Fast 4-Step');
+
+    const resTag = state.width === state.height ? (state.width + 'px') : (state.width + '×' + state.height);
+    $('chipParamVal').textContent = `${resTag} · ${state.steps}st · T${state.taylorMode}`;
+
+    const isRunning = state.gen.status === 'running';
+    const promptVal = $('promptInput').value.trim();
+    const hasRef = state.mode !== 'edit' || !!state.refImagePath;
+    $('btnGenerate').disabled = isRunning || !promptVal || !hasRef;
+    $('ctaLabel').textContent = isRunning ? 'Đang sáng tạo trên NPU...' : (state.mode === 'edit' ? 'Chỉnh sửa ảnh' : 'Tạo ảnh');
+    $('ctaEta').textContent = '~' + fmtSec(estimateSeconds());
+    $('ctaEta').style.display = isRunning ? 'none' : 'inline-block';
+
+    document.querySelectorAll('#resGrid .sel-pill').forEach(b => {
+      b.classList.toggle('active', +b.dataset.w === state.width && +b.dataset.h === state.height);
+    });
+    $('stepsRange').value = state.steps;
+    $('stepsVal').textContent = state.steps + ' st';
+    document.querySelectorAll('#taylorGrid .sel-pill').forEach(b => {
+      b.classList.toggle('active', +b.dataset.t === state.taylorMode);
+    });
+    $('swOptimize').classList.toggle('on', state.optimizePrompt);
+    $('swCascade').classList.toggle('on', state.cascade);
+    $('btnClearPrompt').classList.toggle('show', $('promptInput').value.length > 0);
+  }
+
+  // ── Telemetry ────────────────────────────────────────────
+  function renderTelemetry(t) {
+    state.telemetry = t;
+    const temp = t.tempC != null ? t.tempC.toFixed(1) : '--';
+    const ram = t.freeRamGb != null ? t.freeRamGb.toFixed(1) : '--';
+    $('telemText').textContent = `${temp}° · ${ram}G`;
+    const dot = $('telemDot');
+    dot.className = 'dot' + (t.tempC >= 43 ? ' hot' : (t.tempC >= 39 ? ' warn' : ''));
+
+    $('storageBanner').style.display = t.hasStorage ? 'none' : 'flex';
+
+    const ib = $('islandBtn');
+    const showIslandBanner = !!t.liveUpdatesSupported && !t.canPostLiveUpdates && !state.islandDismissed;
+    $('islandBanner').style.display = showIslandBanner ? 'flex' : 'none';
+    ib.style.display = t.liveUpdatesSupported ? 'flex' : 'none';
+    ib.classList.toggle('island-on', !!t.canPostLiveUpdates);
+    ib.classList.toggle('island-needs', !!t.liveUpdatesSupported && !t.canPostLiveUpdates);
+
+    if (t.models && t.models.length) {
+      const exists = t.models.find(m => m.id === state.modelId && m.ready);
+      if (!exists) {
+        const firstReady = t.models.find(m => m.ready);
+        if (firstReady) {
+          state.modelId = firstReady.id;
+          state.dlaDir = firstReady.dlaDir;
+          state.steps = firstReady.defaultSteps;
+          state.cfg = firstReady.defaultCfg;
+          state.shiftTerminal = firstReady.shiftTerminal || 0;
+        }
       }
-      renderSheets();
+    }
+    renderModelSheet();
+    renderControls();
+  }
+
+  function renderModelSheet() {
+    const models = (state.telemetry && state.telemetry.models) || [];
+    const list = $('modelList');
+    list.innerHTML = '';
+    models.forEach(m => {
+      const card = document.createElement('div');
+      card.className = 'option-card' + (m.id === state.modelId ? ' selected' : '') + (!m.ready ? ' disabled' : '');
+      card.innerHTML = `
+        <div>
+          <div class="opt-name">${escapeHtml(m.label)}</div>
+          <div class="opt-desc">${escapeHtml(m.desc)}</div>
+        </div>
+        <span class="opt-tag mono">${m.ready ? (m.defaultSteps + 'st') : 'Thiếu DLA'}</span>
+      `;
+      card.onclick = () => {
+        if (!m.ready) return;
+        haptic('click');
+        state.modelId = m.id;
+        state.dlaDir = m.dlaDir;
+        state.steps = m.defaultSteps;
+        state.cfg = m.defaultCfg;
+        state.shiftTerminal = m.shiftTerminal || 0;
+        renderModelSheet();
+        renderControls();
+        closeSheets();
+      };
+      list.appendChild(card);
+    });
+  }
+
+  // ── Live Generation & Per-Step Draft Preview ─────────────
+  function renderGenState(g) {
+    const prevStatus = state.gen.status;
+    state.gen = g || { status: 'idle', phase: 'idle', percent: 0 };
+    const running = state.gen.status === 'running';
+
+    $('aiAmbient').classList.toggle('active', running);
+    $('stageShell').classList.toggle('generating', running);
+
+    if (running) {
+      $('errCard').classList.remove('show');
+      $('stageEmpty').style.display = 'none';
+      $('resultFooter').classList.remove('show');
+      $('genFooter').classList.add('show');
+      $('stageHud').style.display = 'flex';
+      updateStageAspect(g.width || state.width, g.height || state.height);
+
+      const pct = Math.max(0, Math.min(100, g.percent || 0));
+      $('genPhaseLabel').textContent = g.phaseLabel || 'Đang xử lý...';
+      $('genPct').textContent = pct + '%';
+
+      const llmFrac = Math.max(0, Math.min(1, pct / 10));
+      const ditFrac = Math.max(0, Math.min(1, (pct - 10) / 78));
+      const vaeFrac = Math.max(0, Math.min(1, (pct - 88) / 12));
+      $('segLlm').style.transform = `scaleX(${llmFrac})`;
+      $('segDit').style.transform = `scaleX(${ditFrac})`;
+      $('segVae').style.transform = `scaleX(${vaeFrac})`;
+
+      if (g.phase === 'vae') {
+        $('mLayer').textContent = `T${g.vaeTile || 1}/${g.vaeTiles || 1} S${g.vaeStage || 1}/6`;
+      } else if (g.phase === 'diffusion') {
+        $('mLayer').textContent = `S${g.step || 1}/${g.totalSteps || state.steps} L${g.layer || 0}`;
+      } else {
+        $('mLayer').textContent = g.llmCached ? 'CACHE HIT' : 'LLM 8B';
+      }
+      $('mSpeed').textContent = (g.secPerStep && g.secPerStep > 0) ? (g.secPerStep.toFixed(1) + 's/st') : '-- s/st';
+      $('mTime').textContent = `${(g.tempC || 0).toFixed(1)}° ${fmtSec(g.elapsedSec || 0)}`;
+
+      const hudLeft = $('hudLeft');
+      if (g.phase === 'vae') {
+        hudLeft.className = 'hud-pill mono ok';
+        hudLeft.textContent = `WANVAE · T${g.vaeTile || 1}/${g.vaeTiles || 1}`;
+      } else if (g.previewUrl) {
+        const shownStep = (!state.filmPinnedLive && state.filmSelectedStep) ? state.filmSelectedStep : (g.previewStep || g.step || 1);
+        hudLeft.className = 'hud-pill mono ai';
+        hudLeft.textContent = `DRAFT · STEP ${shownStep}/${g.totalSteps || state.steps}`;
+      } else {
+        hudLeft.className = 'hud-pill mono';
+        hudLeft.textContent = g.phase === 'diffusion' ? `STEP ${g.step || 1}/${g.totalSteps || state.steps}` : 'QWEN3VL-8B';
+      }
+      $('hudRight').textContent = (g.etaSec != null && g.etaSec >= 0) ? ('ETA ' + fmtSec(g.etaSec)) : `${pct}%`;
+
+      const history = Array.isArray(g.previewHistory) ? g.previewHistory : [];
+      if (g.previewUrl) {
+        $('draftPlaceholder').classList.add('hidden');
+        if (history.length !== state.lastPreviewCount) {
+          state.lastPreviewCount = history.length;
+          renderFilmstrip(history);
+        }
+        if (state.filmPinnedLive) {
+          setStageImage(g.previewUrl, false);
+        }
+      } else {
+        state.lastPreviewCount = 0;
+        state.filmPinnedLive = true;
+        state.filmSelectedStep = null;
+        $('filmstrip').classList.remove('show');
+        $('draftPlaceholder').classList.remove('hidden');
+        $('draftWaitTitle').textContent = g.phase === 'diffusion'
+          ? `Đang vẽ Step 1/${g.totalSteps || state.steps} · Layer ${g.layer || 0}/32`
+          : (g.phaseLabel || 'Đang phân tích ngữ cảnh...');
+        $('draftWaitSub').textContent = 'Ảnh draft sẽ hiện trực tiếp ngay sau Step 1';
+        setStageImage('', false);
+      }
+    } else {
+      $('genFooter').classList.remove('show');
+      $('filmstrip').classList.remove('show');
+      $('draftPlaceholder').classList.add('hidden');
+      $('stageHud').style.display = 'none';
+      state.lastPreviewCount = 0;
+      state.filmPinnedLive = true;
+
+      if (g.status === 'done' && prevStatus === 'running') {
+        haptic('confirm');
+        showToast(`Hoàn tất trong ${fmtSec(g.elapsedSec)}`);
+        refreshGallery(true);
+      } else if (g.status === 'error') {
+        haptic('reject');
+        $('errTitle').textContent = g.phaseLabel || 'Lỗi tạo ảnh';
+        $('errLog').textContent = g.error || 'Unknown error';
+        $('errCard').classList.add('show');
+      } else if (g.status === 'cancelled' && prevStatus === 'running') {
+        showToast('Đã huỷ tác vụ');
+      }
+      renderIdleStage();
+    }
+    renderControls();
+  }
+
+  function renderFilmstrip(history) {
+    const strip = $('filmstrip');
+    const items = $('filmItems');
+    if (!history.length) {
+      strip.classList.remove('show');
+      return;
+    }
+    strip.classList.add('show');
+    items.innerHTML = '';
+    const latestStep = history[history.length - 1].step;
+    history.forEach((h) => {
+      const btn = document.createElement('div');
+      const isSelected = state.filmPinnedLive ? (h.step === latestStep) : (h.step === state.filmSelectedStep);
+      btn.className = 'film-item' + (isSelected ? ' active' : '');
+      btn.innerHTML = `<img src="${h.url}" alt="Step ${h.step}"><span class="film-step mono">S${h.step}</span>`;
+      btn.onclick = () => {
+        haptic('tick');
+        state.filmPinnedLive = (h.step === latestStep);
+        state.filmSelectedStep = h.step;
+        $('btnFilmLive').classList.toggle('pinned', state.filmPinnedLive);
+        setStageImage(h.url, false);
+        $('hudLeft').textContent = `DRAFT · STEP ${h.step}/${state.gen.totalSteps || state.steps}`;
+        renderFilmstrip(history);
+      };
+      items.appendChild(btn);
+    });
+    $('btnFilmLive').classList.toggle('pinned', state.filmPinnedLive);
+    strip.scrollLeft = strip.scrollWidth;
+  }
+
+  function renderIdleStage() {
+    if (state.gen.status === 'running') return;
+    if (state.gallery.length > 0) {
+      const latest = state.gallery[0];
+      $('stageEmpty').style.display = 'none';
+      $('resultFooter').classList.add('show');
+      const w = (latest.meta && latest.meta.width) || latest.imgW || 1024;
+      const h = (latest.meta && latest.meta.height) || latest.imgH || 1024;
+      updateStageAspect(w, h);
+      setStageImage(latest.url, true);
+
+      const m = latest.meta || {};
+      $('resPrompt').textContent = m.prompt || latest.file;
+      const parts = [`${w}×${h}`];
+      if (m.steps) parts.push(`${m.steps}st`);
+      if (m.elapsedSec) parts.push(fmtSec(m.elapsedSec));
+      if (m.seed) parts.push(`#${m.seed}`);
+      $('resSpecs').textContent = parts.join(' · ');
+    } else {
+      $('stageEmpty').style.display = 'flex';
+      $('resultFooter').classList.remove('show');
+      updateStageAspect(1, 1);
+      setStageImage('', false);
     }
   }
-};
 
-window.onGenState = function(g) {
-  if (!g) return;
-  const prevStatus = state.gen ? state.gen.status : 'idle';
-  state.gen = g;
-  if (g.status === 'done' && prevStatus !== 'done') {
-    refreshGallery();
-    if (g.imageFile) {
-      const found = state.gallery.find(x => x.file === g.imageFile);
-      if (found) state.lastResult = found;
+  // ── Gallery ──────────────────────────────────────────────
+  function getFilteredGallery() {
+    return state.gallery.filter(item => {
+      const w = (item.meta && item.meta.width) || item.imgW || 0;
+      const h = (item.meta && item.meta.height) || item.imgH || 0;
+      if (state.galFilter === '1k') return Math.max(w, h) >= 1024;
+      if (state.galFilter === '512') return Math.max(w, h) > 0 && Math.max(w, h) <= 512;
+      if (state.galFilter === 'wide') return w > 0 && h > 0 && w !== h;
+      return true;
+    });
+  }
+
+  function refreshGallery(silent) {
+    try {
+      const raw = Bridge ? Bridge.getGallery() : '[]';
+      state.gallery = JSON.parse(raw || '[]');
+    } catch (_) {
+      state.gallery = [];
+    }
+    const badge = $('navGalCount');
+    badge.textContent = String(state.gallery.length);
+    badge.style.display = state.gallery.length > 0 ? 'flex' : 'none';
+    renderGalleryGrid();
+    renderIdleStage();
+    if (!silent) showToast(`Đã tải ${state.gallery.length} ảnh`);
+  }
+
+  function renderGalleryGrid() {
+    const list = getFilteredGallery();
+    $('galCount').textContent = `${list.length} ảnh`;
+    const grid = $('galGrid');
+    const empty = $('galEmpty');
+    grid.innerHTML = '';
+    if (!list.length) {
+      empty.style.display = 'block';
+      return;
+    }
+    empty.style.display = 'none';
+    const frag = document.createDocumentFragment();
+    list.forEach((item, idx) => {
+      const w = (item.meta && item.meta.width) || item.imgW || 0;
+      const h = (item.meta && item.meta.height) || item.imgH || 0;
+      const badge = w >= 1024 || h >= 1024 ? (w === h ? '1K' : `${w}×${h}`) : (w ? `${w}` : 'PNG');
+
+      const card = document.createElement('div');
+      card.className = 'gal-card';
+      const img = document.createElement('img');
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.alt = item.file;
+      img.onload = () => img.classList.add('loaded');
+      img.src = item.thumbUrl || item.url;
+      card.appendChild(img);
+
+      const tag = document.createElement('span');
+      tag.className = 'gal-badge mono';
+      tag.textContent = badge;
+      card.appendChild(tag);
+
+      card.onclick = () => {
+        haptic('tick');
+        openLightbox(list, idx);
+      };
+      frag.appendChild(card);
+    });
+    grid.appendChild(frag);
+  }
+
+  // ── Tabs & Sheets ────────────────────────────────────────
+  function switchTab(tab) {
+    if (state.tab === tab) return;
+    haptic('tick');
+    state.tab = tab;
+    $('viewStudio').classList.toggle('active', tab === 'studio');
+    $('viewGallery').classList.toggle('active', tab === 'gallery');
+    $('navStudio').classList.toggle('active', tab === 'studio');
+    $('navGallery').classList.toggle('active', tab === 'gallery');
+    if (tab === 'gallery') refreshGallery(true);
+  }
+
+  function openSheet(id) {
+    haptic('tick');
+    closeSheets(true);
+    state.openSheet = id;
+    $('sheetBackdrop').classList.add('open');
+    $(id).classList.add('open');
+  }
+
+  function closeSheets(silent) {
+    if (!state.openSheet) return;
+    if (!silent) haptic('tick');
+    $(state.openSheet).classList.remove('open');
+    $('sheetBackdrop').classList.remove('open');
+    state.openSheet = null;
+  }
+
+  // ── Full-Screen Gesture Lightbox ─────────────────────────
+  const lb = {
+    scale: 1, tx: 0, ty: 0, swipeX: 0, dismissY: 0, mode: 'none',
+    startX: 0, startY: 0, startTime: 0, moved: false,
+    panStartTx: 0, panStartTy: 0,
+    pinchDist: 1, pinchScale: 1, pinchTx: 0, pinchTy: 0, pinchMidX: 0, pinchMidY: 0,
+    lastTapTime: 0, lastTapX: 0, lastTapY: 0, singleTapTimer: null, rafId: 0
+  };
+
+  function lbApplyTransform(animated) {
+    const wrap = $('lbImgWrap');
+    const bg = $('lbBg');
+    wrap.classList.toggle('anim', !!animated);
+
+    let x = lb.tx + lb.swipeX;
+    let y = lb.ty + lb.dismissY;
+    let s = lb.scale;
+    let bgOp = 1;
+
+    if (lb.mode === 'dismissY' && lb.dismissY > 0) {
+      const prog = Math.min(1, lb.dismissY / 280);
+      s = 1 - prog * 0.16;
+      bgOp = Math.max(0.18, 1 - prog * 0.78);
+    }
+
+    wrap.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${s.toFixed(4)})`;
+    bg.style.opacity = String(bgOp);
+
+    const pill = $('lbZoomPill');
+    if (s > 1.06) {
+      pill.textContent = s.toFixed(1) + '×';
+      pill.classList.add('show');
+    } else {
+      pill.classList.remove('show');
     }
   }
-  renderStage();
-};
 
-// Initial boot
-(function init() {
+  function lbClampBounds(tx, ty, scale) {
+    const stage = $('lbStage');
+    const img = $('lbImg');
+    const sw = stage.clientWidth || window.innerWidth;
+    const sh = stage.clientHeight || window.innerHeight;
+    const nw = img.naturalWidth || 1024;
+    const nh = img.naturalHeight || 1024;
+    const ratio = Math.min(sw / nw, sh / nh);
+    const maxX = Math.max(0, (nw * ratio * scale - sw) / 2);
+    const maxY = Math.max(0, (nh * ratio * scale - sh) / 2);
+    return {
+      tx: Math.max(-maxX, Math.min(maxX, tx)),
+      ty: Math.max(-maxY, Math.min(maxY, ty))
+    };
+  }
+
+  function lbResetZoom(animated) {
+    lb.scale = 1; lb.tx = 0; lb.ty = 0; lb.swipeX = 0; lb.dismissY = 0; lb.mode = 'none';
+    lbApplyTransform(animated);
+  }
+
+  function openLightbox(list, idx) {
+    if (!list || !list.length) return;
+    state.lbList = list.slice();
+    state.lbIdx = Math.max(0, Math.min(list.length - 1, idx));
+    state.lbOpen = true;
+    state.lbChromeHidden = false;
+    $('lightbox').classList.remove('chrome-hidden');
+    $('lightbox').classList.add('open');
+    loadLightboxImage(0);
+  }
+
+  function closeLightbox() {
+    if (!state.lbOpen) return;
+    closeSheets(true);
+    state.lbOpen = false;
+    $('lightbox').classList.remove('open');
+    setTimeout(() => { lbResetZoom(false); }, 260);
+  }
+
+  function loadLightboxImage(slideDir) {
+    const item = state.lbList[state.lbIdx];
+    if (!item) return;
+    lbResetZoom(false);
+    const img = $('lbImg');
+    if (slideDir) {
+      lb.swipeX = slideDir * 52;
+      lbApplyTransform(false);
+      requestAnimationFrame(() => { lb.swipeX = 0; lbApplyTransform(true); });
+    }
+    img.src = item.url;
+    $('lbCounter').textContent = `${state.lbIdx + 1} / ${state.lbList.length}`;
+    const m = item.meta || {};
+    const w = m.width || item.imgW || '';
+    const h = m.height || item.imgH || '';
+    const spec = w && h ? `[${w}×${h}] ` : '';
+    $('lbCaption').textContent = spec + (m.prompt || item.file);
+
+    [state.lbIdx - 1, state.lbIdx + 1].forEach(i => {
+      if (i >= 0 && i < state.lbList.length) {
+        const pre = new Image();
+        pre.src = state.lbList[i].url;
+      }
+    });
+  }
+
+  function openInfoSheet() {
+    const item = state.lbList[state.lbIdx];
+    if (!item) return;
+    const m = item.meta || {};
+    $('infoPrompt').textContent = m.prompt || '(Không có metadata prompt)';
+    const w = m.width || item.imgW || '--';
+    const h = m.height || item.imgH || '--';
+    const rows = [
+      ['Độ phân giải', `${w} × ${h}`],
+      ['Mô hình', m.modelId || 'Qwen 2.1'],
+      ['Steps / CFG', m.steps ? `${m.steps} st · CFG ${m.cfg || 1}` : '--'],
+      ['Seed', m.seed != null ? String(m.seed) : '--'],
+      ['Thời gian', m.elapsedSec ? fmtSec(m.elapsedSec) : '--'],
+      ['Nhiệt độ', m.tempC ? `${m.tempC}°C` : '--'],
+      ['Dung lượng', item.sizeKb ? `${item.sizeKb} KB` : '--'],
+      ['Tệp', item.file]
+    ];
+    $('infoGrid').innerHTML = rows.map(([k, v]) => `
+      <div class="meta-kv"><div class="meta-k">${k}</div><div class="meta-v">${escapeHtml(v)}</div></div>
+    `).join('');
+    openSheet('sheetInfo');
+  }
+
+  const lbStage = $('lbStage');
+  lbStage.addEventListener('touchstart', (e) => {
+    if (!state.lbOpen) return;
+    e.preventDefault();
+    $('lbImgWrap').classList.remove('anim');
+
+    if (e.touches.length === 2) {
+      clearTimeout(lb.singleTapTimer);
+      const t0 = e.touches[0], t1 = e.touches[1];
+      lb.mode = 'pinch'; lb.moved = true;
+      lb.pinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+      lb.pinchScale = lb.scale; lb.pinchTx = lb.tx; lb.pinchTy = lb.ty;
+      lb.pinchMidX = (t0.clientX + t1.clientX) / 2;
+      lb.pinchMidY = (t0.clientY + t1.clientY) / 2;
+      lb.swipeX = 0; lb.dismissY = 0;
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      lb.startX = t.clientX; lb.startY = t.clientY; lb.startTime = Date.now(); lb.moved = false;
+      if (lb.scale > 1.04) { lb.mode = 'pan'; lb.panStartTx = lb.tx; lb.panStartTy = lb.ty; }
+      else lb.mode = 'decide';
+    }
+  }, { passive: false });
+
+  lbStage.addEventListener('touchmove', (e) => {
+    if (!state.lbOpen) return;
+    e.preventDefault();
+    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+
+    if (e.touches.length === 2 && lb.mode === 'pinch') {
+      const t0 = e.touches[0], t1 = e.touches[1];
+      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
+      const midX = (t0.clientX + t1.clientX) / 2, midY = (t0.clientY + t1.clientY) / 2;
+      const nextScale = Math.max(0.85, Math.min(5.5, lb.pinchScale * (dist / lb.pinchDist)));
+      const ratio = nextScale / lb.pinchScale;
+      lb.scale = nextScale;
+      lb.tx = (midX - cx) - ((lb.pinchMidX - cx) - lb.pinchTx) * ratio;
+      lb.ty = (midY - cy) - ((lb.pinchMidY - cy) - lb.pinchTy) * ratio;
+    } else if (e.touches.length === 1) {
+      const t = e.touches[0];
+      const dx = t.clientX - lb.startX, dy = t.clientY - lb.startY;
+      if (!lb.moved && Math.hypot(dx, dy) > 8) {
+        lb.moved = true;
+        if (lb.mode === 'decide') {
+          if (Math.abs(dx) > Math.abs(dy)) lb.mode = 'swipeX';
+          else if (dy > 0) lb.mode = 'dismissY';
+          else lb.mode = 'none';
+        }
+      }
+      if (lb.mode === 'pan') {
+        const clamped = lbClampBounds(lb.panStartTx + dx, lb.panStartTy + dy, lb.scale);
+        lb.tx = clamped.tx + ((lb.panStartTx + dx) - clamped.tx) * 0.25;
+        lb.ty = clamped.ty + ((lb.panStartTy + dy) - clamped.ty) * 0.25;
+      } else if (lb.mode === 'swipeX') {
+        const atEdge = (dx > 0 && state.lbIdx === 0) || (dx < 0 && state.lbIdx === state.lbList.length - 1);
+        lb.swipeX = atEdge ? dx * 0.28 : dx;
+      } else if (lb.mode === 'dismissY') {
+        lb.dismissY = Math.max(0, dy);
+      }
+    }
+
+    if (!lb.rafId) {
+      lb.rafId = requestAnimationFrame(() => { lb.rafId = 0; lbApplyTransform(false); });
+    }
+  }, { passive: false });
+
+  lbStage.addEventListener('touchend', (e) => {
+    if (!state.lbOpen) return;
+    if (e.touches.length === 1 && lb.mode === 'pinch') {
+      const t = e.touches[0];
+      lb.startX = t.clientX; lb.startY = t.clientY;
+      lb.panStartTx = lb.tx; lb.panStartTy = lb.ty; lb.mode = 'pan';
+      return;
+    }
+    if (e.touches.length > 0) return;
+
+    const dt = Date.now() - lb.startTime;
+    if (!lb.moved && dt < 280) {
+      const now = Date.now();
+      const tapDist = Math.hypot(lb.startX - lb.lastTapX, lb.startY - lb.lastTapY);
+      if (now - lb.lastTapTime < 260 && tapDist < 42) {
+        clearTimeout(lb.singleTapTimer);
+        lb.lastTapTime = 0;
+        haptic('click');
+        if (lb.scale > 1.1) {
+          lbResetZoom(true);
+        } else {
+          const target = 2.6;
+          const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+          const clamped = lbClampBounds((cx - lb.startX) * (target - 1), (cy - lb.startY) * (target - 1), target);
+          lb.scale = target; lb.tx = clamped.tx; lb.ty = clamped.ty; lb.mode = 'none';
+          lbApplyTransform(true);
+        }
+      } else {
+        lb.lastTapTime = now; lb.lastTapX = lb.startX; lb.lastTapY = lb.startY;
+        clearTimeout(lb.singleTapTimer);
+        lb.singleTapTimer = setTimeout(() => {
+          state.lbChromeHidden = !state.lbChromeHidden;
+          $('lightbox').classList.toggle('chrome-hidden', state.lbChromeHidden);
+        }, 230);
+      }
+      return;
+    }
+
+    if (lb.mode === 'dismissY') {
+      if (lb.dismissY > 110 || (lb.dismissY > 46 && dt < 230)) { haptic('tick'); closeLightbox(); return; }
+      lb.dismissY = 0; lb.mode = 'none'; lbApplyTransform(true); return;
+    }
+
+    if (lb.mode === 'swipeX') {
+      const thresh = dt < 220 ? 32 : 76;
+      if (lb.swipeX < -thresh && state.lbIdx < state.lbList.length - 1) { haptic('tick'); state.lbIdx++; loadLightboxImage(1); return; }
+      if (lb.swipeX > thresh && state.lbIdx > 0) { haptic('tick'); state.lbIdx--; loadLightboxImage(-1); return; }
+      lb.swipeX = 0; lb.mode = 'none'; lbApplyTransform(true); return;
+    }
+
+    if (lb.scale < 1.06) {
+      lbResetZoom(true);
+    } else {
+      lb.scale = Math.min(5.0, lb.scale);
+      const clamped = lbClampBounds(lb.tx, lb.ty, lb.scale);
+      lb.tx = clamped.tx; lb.ty = clamped.ty; lb.mode = 'none';
+      lbApplyTransform(true);
+    }
+  });
+
+  // ── Actions & Bindings ───────────────────────────────────
+  function reuseItem(item) {
+    if (!item) return;
+    const m = item.meta || {};
+    if (m.prompt) $('promptInput').value = m.prompt;
+    if (m.width && m.height) { state.width = m.width; state.height = m.height; }
+    if (m.steps) state.steps = m.steps;
+    if (m.seed) { state.seed = String(m.seed); $('seedInput').value = state.seed; }
+    state.activePresetId = null;
+    renderPresets();
+    setMode('gen');
+    closeLightbox();
+    switchTab('studio');
+    renderControls();
+    showToast('Đã nạp lại cấu hình');
+  }
+
+  function editItem(item) {
+    if (!item) return;
+    state.refImagePath = '/sdcard/Pictures/Qwen21_NPU/' + item.file;
+    state.refImageUrl = item.url;
+    state.refImageName = item.file;
+    updateRefUi();
+    setMode('edit');
+    closeLightbox();
+    switchTab('studio');
+    renderControls();
+    showToast('Đã chọn ảnh để chỉnh sửa');
+  }
+
+  function setMode(mode) {
+    state.mode = mode;
+    $('modeSwitch').classList.toggle('edit', mode === 'edit');
+    $('btnModeGen').classList.toggle('active', mode === 'gen');
+    $('btnModeEdit').classList.toggle('active', mode === 'edit');
+    $('refBar').classList.toggle('show', mode === 'edit');
+    renderControls();
+  }
+
+  function updateRefUi() {
+    const thumb = $('refThumb');
+    if (state.refImageUrl) {
+      thumb.innerHTML = `<img src="${state.refImageUrl}" alt="Ref">`;
+      $('refName').textContent = state.refImageName || 'Ảnh đã chọn';
+      $('btnClearRef').style.display = 'inline-flex';
+    } else {
+      thumb.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
+      $('refName').textContent = 'Chưa chọn ảnh gốc';
+      $('btnClearRef').style.display = 'none';
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  $('navStudio').onclick = () => switchTab('studio');
+  $('navGallery').onclick = () => switchTab('gallery');
+  $('sheetBackdrop').onclick = () => closeSheets();
+  $('btnCloseParams').onclick = () => closeSheets();
+  $('btnOpenModel').onclick = () => openSheet('sheetModel');
+  $('btnOpenParams').onclick = () => openSheet('sheetParams');
+
+  $('btnGrantStorage').onclick = () => { haptic('click'); Bridge && Bridge.openStoragePermission(); };
+  $('btnEnableIsland').onclick = () => { haptic('click'); Bridge && Bridge.openLiveUpdatesSettings(); };
+  $('islandBtn').onclick = () => { haptic('click'); Bridge && Bridge.openLiveUpdatesSettings(); };
+  $('btnDismissIsland').onclick = () => { state.islandDismissed = true; $('islandBanner').style.display = 'none'; };
+
+  $('btnModeGen').onclick = () => { haptic('tick'); setMode('gen'); };
+  $('btnModeEdit').onclick = () => { haptic('tick'); setMode('edit'); };
+  $('btnPickRef').onclick = () => { haptic('click'); Bridge && Bridge.pickReferenceImage(); };
+  $('btnClearRef').onclick = () => {
+    haptic('tick');
+    state.refImagePath = ''; state.refImageUrl = ''; state.refImageName = '';
+    updateRefUi(); renderControls();
+  };
+
+  $('promptInput').addEventListener('input', () => {
+    if (state.activePresetId) { state.activePresetId = null; renderPresets(); }
+    renderControls();
+  });
+  $('btnClearPrompt').onclick = () => {
+    haptic('tick');
+    $('promptInput').value = '';
+    state.activePresetId = null;
+    renderPresets();
+    renderControls();
+    $('promptInput').focus();
+  };
+
+  document.querySelectorAll('#resGrid .sel-pill').forEach(btn => {
+    btn.onclick = () => { haptic('tick'); state.width = +btn.dataset.w; state.height = +btn.dataset.h; renderControls(); };
+  });
+
+  $('stepsRange').addEventListener('input', (e) => {
+    state.steps = +e.target.value;
+    $('stepsVal').textContent = state.steps + ' st';
+    renderControls();
+  });
+
+  document.querySelectorAll('#taylorGrid .sel-pill').forEach(btn => {
+    btn.onclick = () => { haptic('tick'); state.taylorMode = +btn.dataset.t; renderControls(); };
+  });
+
+  $('seedInput').addEventListener('input', (e) => { state.seed = e.target.value.trim(); });
+  $('btnRandSeed').onclick = () => { haptic('tick'); state.seed = ''; $('seedInput').value = ''; showToast('Seed ngẫu nhiên'); };
+
+  $('togOptimize').onclick = () => { haptic('tick'); state.optimizePrompt = !state.optimizePrompt; renderControls(); };
+  $('togCascade').onclick = () => { haptic('tick'); state.cascade = !state.cascade; renderControls(); };
+
+  $('btnGenerate').onclick = () => {
+    const prompt = $('promptInput').value.trim();
+    if (!prompt) return;
+    if (state.mode === 'edit' && !state.refImagePath) { showToast('Hãy chọn ảnh gốc trước'); return; }
+    haptic('confirm');
+    const parsedSeed = state.seed !== '' && !isNaN(Number(state.seed)) ? Number(state.seed) : -1;
+    const cfg = {
+      prompt,
+      negPrompt: '',
+      modelId: state.modelId,
+      dlaDir: state.dlaDir,
+      width: state.width,
+      height: state.height,
+      steps: state.steps,
+      cfg: state.cfg,
+      shiftTerminal: state.shiftTerminal,
+      boost: 100,
+      taylorMode: state.taylorMode,
+      cascade: state.cascade,
+      seed: parsedSeed,
+      refImagePath: state.mode === 'edit' ? state.refImagePath : '',
+      optimizePrompt: state.optimizePrompt
+    };
+    Bridge && Bridge.startGeneration(JSON.stringify(cfg));
+  };
+
+  $('btnCancel').onclick = () => { haptic('heavy'); Bridge && Bridge.cancelGeneration(); };
+
+  $('btnFilmLive').onclick = () => {
+    haptic('tick');
+    state.filmPinnedLive = true;
+    state.filmSelectedStep = null;
+    if (state.gen.previewUrl) {
+      setStageImage(state.gen.previewUrl, false);
+      $('hudLeft').textContent = `DRAFT · STEP ${state.gen.previewStep || state.gen.step || 1}/${state.gen.totalSteps || state.steps}`;
+    }
+    if (state.gen.previewHistory) renderFilmstrip(state.gen.previewHistory);
+  };
+
+  const openLatestLightbox = () => {
+    if (state.gen.status === 'running' || !state.gallery.length) return;
+    haptic('tick');
+    openLightbox(state.gallery, 0);
+  };
+  $('stageImgA').onclick = openLatestLightbox;
+  $('stageImgB').onclick = openLatestLightbox;
+
+  $('btnResShare').onclick = () => { if (state.gallery[0]) { haptic('click'); Bridge && Bridge.shareImage(state.gallery[0].file); } };
+  $('btnResReuse').onclick = () => { if (state.gallery[0]) { haptic('click'); reuseItem(state.gallery[0]); } };
+  $('btnResEdit').onclick = () => { if (state.gallery[0]) { haptic('click'); editItem(state.gallery[0]); } };
+
+  $('btnCopyErr').onclick = () => { haptic('click'); Bridge && Bridge.copyText($('errLog').textContent); showToast('Đã sao chép log'); };
+  $('btnCloseErr').onclick = () => { $('errCard').classList.remove('show'); };
+
+  $('btnRefreshGal').onclick = () => { haptic('tick'); refreshGallery(false); };
+  document.querySelectorAll('#galFilters .filter-chip').forEach(ch => {
+    ch.onclick = () => {
+      haptic('tick');
+      state.galFilter = ch.dataset.filter;
+      document.querySelectorAll('#galFilters .filter-chip').forEach(b => b.classList.toggle('active', b === ch));
+      renderGalleryGrid();
+    };
+  });
+
+  $('lbClose').onclick = () => { haptic('tick'); closeLightbox(); };
+  $('lbInfo').onclick = () => openInfoSheet();
+  $('btnCopyMetaPrompt').onclick = () => {
+    const item = state.lbList[state.lbIdx];
+    const p = (item && item.meta && item.meta.prompt) || '';
+    if (p) { haptic('click'); Bridge && Bridge.copyText(p); showToast('Đã sao chép prompt'); }
+  };
+  $('lbShare').onclick = () => { const item = state.lbList[state.lbIdx]; if (item) { haptic('click'); Bridge && Bridge.shareImage(item.file); } };
+  $('lbReuse').onclick = () => { haptic('click'); reuseItem(state.lbList[state.lbIdx]); };
+  $('lbEdit').onclick = () => { haptic('click'); editItem(state.lbList[state.lbIdx]); };
+  $('lbCopy').onclick = () => {
+    const item = state.lbList[state.lbIdx];
+    const p = (item && item.meta && item.meta.prompt) || (item && item.file) || '';
+    haptic('click');
+    Bridge && Bridge.copyText(p);
+    showToast('Đã sao chép prompt');
+  };
+  $('lbDelete').onclick = () => {
+    const item = state.lbList[state.lbIdx];
+    if (!item) return;
+    haptic('heavy');
+    Bridge && Bridge.deleteImage(item.file);
+    state.lbList.splice(state.lbIdx, 1);
+    refreshGallery(true);
+    showToast('Đã xoá ảnh');
+    if (!state.lbList.length) closeLightbox();
+    else {
+      if (state.lbIdx >= state.lbList.length) state.lbIdx = state.lbList.length - 1;
+      loadLightboxImage(0);
+    }
+  };
+
+  window.onTelemetry = (t) => { if (t) renderTelemetry(t); };
+  window.onGenState = (g) => { if (g) renderGenState(g); };
+  window.onRefPicked = (res) => {
+    if (!res) return;
+    state.refImagePath = res.path || '';
+    state.refImageUrl = res.url || '';
+    state.refImageName = res.name || 'ref.png';
+    updateRefUi();
+    setMode('edit');
+    renderControls();
+    showToast('Đã chọn ảnh gốc');
+  };
+  window.handleBackPress = () => {
+    if (state.openSheet) { closeSheets(); return true; }
+    if (state.lbOpen) { closeLightbox(); return true; }
+    if (state.tab !== 'studio') { switchTab('studio'); return true; }
+    return false;
+  };
+
+  renderPresets();
   try {
-    if (window.AndroidBridge) {
-      window.onTelemetry(JSON.parse(AndroidBridge.getSystemState()));
-      refreshGallery();
-      window.onGenState(JSON.parse(AndroidBridge.getGenState()));
+    if (Bridge) {
+      renderTelemetry(JSON.parse(Bridge.getSystemState()));
+      refreshGallery(true);
+      renderGenState(JSON.parse(Bridge.getGenState()));
+    } else {
+      renderControls();
     }
-  } catch (e) {}
-  renderSheets();
-  renderStage();
+  } catch (_) {
+    renderControls();
+  }
 })();
 </script>
 </body>

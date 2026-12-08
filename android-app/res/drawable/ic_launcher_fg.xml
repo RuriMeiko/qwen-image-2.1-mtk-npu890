@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Geometric Optical Frame -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E6E1E5"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M60,79 H36 A7,7 0 0,1 29,72 V36 A7,7 0 0,1 36,29 H72 A7,7 0 0,1 79,36 V60" />
+    <!-- Quad-Core MDLA 5.5 2x2 Matrix -->
+    <path android:fillColor="#E6E1E5"
+        android:pathData="M41,38 H49 A3,3 0 0,1 52,41 V49 A3,3 0 0,1 49,52 H41 A3,3 0 0,1 38,49 V41 A3,3 0 0,1 41,38 Z" />
+    <path android:fillColor="#938F99"
+        android:pathData="M59,38 H67 A3,3 0 0,1 70,41 V49 A3,3 0 0,1 67,52 H59 A3,3 0 0,1 56,49 V41 A3,3 0 0,1 59,38 Z" />
+    <path android:fillColor="#938F99"
+        android:pathData="M41,56 H49 A3,3 0 0,1 52,59 V67 A3,3 0 0,1 49,70 H41 A3,3 0 0,1 38,67 V59 A3,3 0 0,1 41,56 Z" />
+    <!-- Active Core + Q Tail with Google AI Flowing Gradient -->
+    <path android:pathData="M59,56 H67 A3,3 0 0,1 70,59 V64 L82,76 L76,82 L64,70 H59 A3,3 0 0,1 56,67 V59 A3,3 0 0,1 59,56 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="56"
+                android:startY="56"
+                android:endX="82"
+                android:endY="82"
+                android:type="linear">
+                <item android:color="#4285F4" android:offset="0.0" />
+                <item android:color="#9B72CB" android:offset="0.52" />
+                <item android:color="#D96570" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

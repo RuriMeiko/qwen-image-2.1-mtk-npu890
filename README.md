@@ -1,6 +1,6 @@
-# Qwen-Image-2.1 — Pure C++ Quad-Core MediaTek NPU 890 Engine & Android Studio App (v8.0)
+# Qwen-Image-2.1 — Pure C++ Quad-Core MediaTek NPU 890 Engine & Android Studio App (v9.1)
 
-Low-level AOT compiler, pure-C++ **Quad-Core MDLA 5.5** runtime, and native Android app (`Qwen 2.1 NPU v8.0`) that runs **`Qwen-Image-2.1-Uncensored-Omni` (15B DiT)** — **Ultra 8-Step**, **Undistilled Base Q8_0 CFG 5.0**, and **Fast 4-Step** — at **native `1K` (`1024×1024`)**, `768×768`, and `512×512` directly on **MediaTek Dimensity 9400 (`MT6991` / NPU 890 / 4× MDLA 5.5 cores, 7 MB L1 SRAM)** via the public `NeuronAdapter` C API, integrated into [`stable-diffusion.cpp`](https://github.com/leejet/stable-diffusion.cpp).
+Low-level AOT compiler, pure-C++ **Quad-Core MDLA 5.5** runtime, calibrated **`<1.5ms` live per-step latent preview**, and native **Google Material 3 Expressive** Android app (`Qwen Studio v9.1`) that runs **`Qwen-Image-2.1-Uncensored-Omni` (15B DiT)** — **Ultra 8-Step**, **Undistilled Base Q8_0 CFG 5.0**, and **Fast 4-Step** — at **native `1K` (`1024×1024`)**, `768×1024`, `1024×768`, and `512×512` directly on **MediaTek Dimensity 9400 (`MT6991` / NPU 890 / 4× MDLA 5.5 cores, 7 MB L1 SRAM)** via the public `NeuronAdapter` C API, integrated into [`stable-diffusion.cpp`](https://github.com/leejet/stable-diffusion.cpp).
 
 Tested end-to-end on a stock (non-rooted) **OPPO Find X8 (`CPH2651`, Dimensity 9400, 16 GB RAM, Android 17)** — **zero GPU usage**, **8.61 GB free RAM** even at full Native `1K (1024×1024)`, **5.03× faster Native 1K** (`23m 35s` → **`4m 41s`**), and **7.41× faster 1K Attention** (`122.9s` → **`16.59s/step`**).
 
@@ -35,14 +35,18 @@ Micro-benchmarking MediaTek NeuroPilot v8_0_10 on real Dimensity 9400 (`MT6991`)
 
 ---
 
-## Native Android App (`Qwen 2.1 NPU v8.0` — Playground UI)
+## Native Android App (`Qwen Studio v9.1` — Google Material 3 Expressive + Live Draft Preview + Dynamic Island)
 
-Obsidian + warm amber Playground UI with **live step-by-step and layer-by-layer NPU telemetry (`Step X/N · Layer L/32 · WanVAE Tile T/K · °C · ETA`)**, background `ForegroundService`, model switcher (**Ultra 8-Step / Studio Base CFG 5.0 / Fast 4-Step**), Text-to-Image & Image Edit (`-r`), **Native Full 1K default** (zero latent-upscale checkerboard), TaylorSeer selector (**Exact / Balanced 35dB / Turbo**), and `512 / 768 / 1K` resolution picker.
+Native **Google Material 3 Expressive (M3)** Android app with:
+- **Live Per-Step Draft Preview (`< 1.5 ms` CPU, zero NPU slowdown)**: Calibrated `64 → 2×2×3` Ridge-Regression projection (`runtime/qwen21_latent_preview.h`) with grid-free bilinear polish renders full-color evolving drafts after every single step (`Step 1 → Step N`) plus an interactive **Steps Filmstrip (`S1..SN / LIVE`)** so you can scrub draft evolution while NPU 890 keeps running.
+- **Background Execution + OPPO Find X8 Dynamic Island / Live Alerts**: Android 16/17 official Promoted Ongoing Notification (`POST_PROMOTED_NOTIFICATIONS` + `Notification.ProgressStyle` 3-segment progress rail + `setRequestPromotedOngoing(true)` + compact `S3/8 · 32%` pill) promoted natively by ColorOS V17.0.0 (`PROMOTED_ONGOING`), plus a custom monochrome `ic_stat_npu` capsule mark and background completion alert.
+- **Google M3 Expressive UI & Flowing AI Aura**: Material You dark tonal surfaces (`#141218` / `#211F26` / `#4A4458`), GPU-composited 120Hz flowing Google AI gradient aura during generation, origin-aware tactile M3 ripples, native haptics, **7 one-tap curated presets** (Tokyo 1K, Leica 35mm Portrait, Anime Ghibli, Studio Product, Minimalist Architecture, Morning Cat, Nature Macro), and custom geometric Quad-Core `Q` SVG icon (`assets/logo.svg`).
+- **120fps Gallery & Full-Screen Gesture Lightbox**: On-device `384px` thumbnail cache (`/thumb/`), resolution filters, and native-grade touch Lightbox (**pinch-to-zoom 1×–5×, double-tap focal zoom, pan, horizontal swipe prev/next with preload, swipe-down to dismiss, metadata inspector sheet, and zero-dep `ImageShareProvider` native Android Share**).
 
-| Main Studio & Composer | Live Step & Layer Telemetry | **v8.0 Native Full 1K (`1024×1024`) Quad-Core (4m 41s!)** |
+| Google M3 Studio & Presets | Live Step Draft + Flowing AI Aura | 120fps Gallery & Gesture Lightbox |
 |:---:|:---:|:---:|
-| ![App Main](assets/app_ui_main.png) | ![App Loading](assets/app_ui_loading.png) | ![v8 Native 1K Tokyo](assets/v8_1k_tokyo_native.png) |
-| *Playground composer + model/aspect pills* | *Live ring + per-step blocks + layer sub-bar* | ***1024×1024 • 8-Step Ultra • Quad-Core 4-Tile WanVAE (18.6s)*** |
+| ![App Main](assets/app_ui_main.png) | ![App Loading](assets/app_ui_loading.png) | ![App Gallery](assets/app_ui_gallery.png) |
+| *M3 tonal header, curated presets & composer* | *Live `S1→S2` draft filmstrip + flowing AI rim* | *Cached 120fps grid + pinch/pan/swipe viewer* |
 
 ---
 
@@ -79,12 +83,12 @@ Obsidian + warm amber Playground UI with **live step-by-step and layer-by-layer 
 ## Repository Layout
 
 ```text
-├── android-app/                        # Native Android Studio APK (QwenNpuStudio-v8.apk, builds in 2s!)
-│   ├── AndroidManifest.xml             # versionCode 8 / versionName 8.0
-│   ├── build_apk.sh                    # aapt2 + javac + d8 + zipalign + apksigner script
-│   ├── assets/ui/index.html            # Obsidian + Amber Playground UI (Native 1K default, v8 Quad-Core)
-│   ├── res/                            # Dark theme + vector NPU launcher icon
-│   └── src/com/npu890/qwenstudio/      # MainActivity, GenerationService, TelemetryHelper
+├── android-app/                        # Native Android Studio APK (QwenNpuStudio-v9.1.apk, builds in 2s!)
+│   ├── AndroidManifest.xml             # versionCode 11 / versionName 9.1, POST_PROMOTED_NOTIFICATIONS, Share provider
+│   ├── build_apk.sh                    # aapt2 + javac + d8 + zipalign + apksigner script (with 64-bit .so guard)
+│   ├── assets/ui/index.html            # Google Material 3 Expressive UI + Flowing AI Aura + Presets + Gesture Lightbox
+│   ├── res/                            # Adaptive Quad-Core Q SVG icon + monochrome Dynamic Island icon + M3 theme
+│   └── src/com/npu890/qwenstudio/      # MainActivity, GenerationService (Live Updates), TelemetryHelper, ImageShareProvider
 ├── compiler/
 │   ├── compile_linear_tp4.cpp          # v8 Quad-Core TP4 (--num-mdla=1 + TURBO_BOOST + HIGH) AOT compiler
 │   ├── build_qwen21_tp4.py             # v8 Split-N4 / Split-K4 sharder + isolated-cwd parallel builder (ver=3)
@@ -95,7 +99,8 @@ Obsidian + warm amber Playground UI with **live step-by-step and layer-by-layer 
 │   └── build_vae_npu.py                # BF16->FP16 WanVAE exporter + 6-stage DLA builder
 ├── runtime/
 │   ├── mtk_npu890_qwen21.hpp           # Pure-C++ v8.0 Quad-Core MDLA 5.5 runtime (ver=1/2/3 compatible!)
-│   └── stable-diffusion-cpp-npu890.patch  # Clean #ifdef SD_MEDIATEK_NPU890 patch for stable-diffusion.cpp
+│   ├── qwen21_latent_preview.h         # Calibrated 64ch -> 2x2x3 RGB grid-free per-step draft preview (<1.5ms CPU)
+│   └── stable-diffusion-cpp-npu890.patch  # Clean #ifdef SD_MEDIATEK_NPU890 + preview patch for stable-diffusion.cpp
 ├── scripts/
 │   ├── build_android_sd_cli.sh         # Android NDK ARM64 cross-compile script
 │   └── gen.sh                          # 1-command CLI generator script
