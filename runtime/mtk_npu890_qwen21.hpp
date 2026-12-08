@@ -330,8 +330,38 @@ public:
 
     bool is_pinned_layer(int L) const {
         if (L < pin_layers) return true;
+        if (L >= 0 && L < 32 && dyn_pinned[L]) return true;
         if (pin_anchors > 0) {
             if (L < cfg_taylor_start || L > cfg_taylor_end) return true;
+        }
+        return false;
+    }
+
+    static long read_mem_avail_mb() {
+        FILE* f = fopen("/proc/meminfo", "r");
+        if (!f) return -1;
+        char line[128];
+        long avail_mb = -1;
+        while (fgets(line, sizeof(line), f)) {
+            long kb = 0;
+            if (sscanf(line, "MemAvailable: %ld kB", &kb) == 1) {
+                avail_mb = kb / 1024;
+                break;
+            }
+        }
+        fclose(f);
+        return avail_mb;
+    }
+
+    bool maybe_auto_pin(int L) {
+        if (auto_pin_min_mb <= 0 || L < 0 || L >= 32) return false;
+        if (dyn_pinned[L]) return true;
+        if (dyn_pinned_count >= auto_pin_max_layers) return false;
+        long avail = read_mem_avail_mb();
+        if (avail >= auto_pin_min_mb) {
+            dyn_pinned[L] = true;
+            dyn_pinned_count++;
+            return true;
         }
         return false;
     }
@@ -492,6 +522,8 @@ public:
         }
         cur_stream_layer = -1;
         prefetched_layer = -1;
+        for (int i = 0; i < 32; ++i) dyn_pinned[i] = false;
+        dyn_pinned_count = 0;
         std::vector<int8_t>().swap(in_i8);
         std::vector<int16_t>().swap(in_i16);
         std::vector<int16_t>().swap(out_i16);
@@ -565,9 +597,11 @@ public:
                 total_load_ms += (now_ms() - tw0);
 
                 if (cur_stream_layer >= 0 && !is_pinned_layer(cur_stream_layer) && cur_stream_layer != L) {
-                    double tf0 = now_ms();
-                    reap_layer_async(cur_stream_layer);
-                    total_free_ms += (now_ms() - tf0);
+                    if (!maybe_auto_pin(cur_stream_layer)) {
+                        double tf0 = now_ms();
+                        reap_layer_async(cur_stream_layer);
+                        total_free_ms += (now_ms() - tf0);
+                    }
                 }
                 cur_stream_layer = L;
                 if (!is_layer_loaded(L)) {
@@ -595,9 +629,11 @@ public:
                     prefetched_layer = -1;
                 }
                 if (cur_stream_layer >= 0 && !is_pinned_layer(cur_stream_layer)) {
-                    double tf0 = now_ms();
-                    reap_layer_async(cur_stream_layer);
-                    total_free_ms += (now_ms() - tf0);
+                    if (!maybe_auto_pin(cur_stream_layer)) {
+                        double tf0 = now_ms();
+                        reap_layer_async(cur_stream_layer);
+                        total_free_ms += (now_ms() - tf0);
+                    }
                     cur_stream_layer = -1;
                 }
                 if (!is_layer_loaded(L)) {
@@ -1924,8 +1960,12 @@ private:
 
         const char* env_pin = getenv("SD_MTK_NPU_PIN_LAYERS");
         if (env_pin && env_pin[0]) pin_layers = atoi(env_pin);
+        const char* env_apin = getenv("SD_MTK_NPU_AUTO_PIN_MB");
+        if (env_apin && env_apin[0]) auto_pin_min_mb = atoi(env_apin);
+        const char* env_amax = getenv("SD_MTK_NPU_AUTO_PIN_MAX");
+        if (env_amax && env_amax[0]) auto_pin_max_layers = atoi(env_amax);
         const char* env_stream = getenv("SD_MTK_NPU_STREAM");
-        if (env_stream && atoi(env_stream) != 0) pin_layers = 0;
+        if (env_stream && atoi(env_stream) != 0) { pin_layers = 0; auto_pin_min_mb = 0; }
         const char* env_pref = getenv("SD_MTK_NPU_PREFETCH");
         if (env_pref && env_pref[0]) prefetch_threads = atoi(env_pref);
         if (prefetch_threads < 0) prefetch_threads = 0;
@@ -2063,6 +2103,10 @@ private:
     int  prefetch_threads = 4;
     int  pin_layers    = 0;
     int  pin_anchors   = 0;
+    int  auto_pin_min_mb = 0;
+    int  auto_pin_max_layers = 12;
+    bool dyn_pinned[32] = {};
+    int  dyn_pinned_count = 0;
     int  boost_hint    = 100;
     int  deadline_ms   = 1;
     int  chunk_size    = 256;

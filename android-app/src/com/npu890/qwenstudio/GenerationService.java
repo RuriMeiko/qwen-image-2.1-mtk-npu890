@@ -173,8 +173,9 @@ public class GenerationService extends Service {
 
             if (!new File(dlaDir, "manifest.bin").exists()) {
                 String[] fallbacks = {
-                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i4_turbo",
                     TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step",
                     TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_base"
                 };
                 for (String fb : fallbacks) {
@@ -250,7 +251,9 @@ public class GenerationService extends Service {
             env.put("SD_MTK_NPU_COND_CACHE", cacheDir.getAbsolutePath());
             env.put("SD_MTK_NPU_PIN_LAYERS", "0");
             env.put("SD_MTK_NPU_PIN_ANCHORS", "0");
-            env.put("SD_MTK_NPU_PREFETCH", "2");
+            env.put("SD_MTK_NPU_AUTO_PIN_MB", "4200");
+            env.put("SD_MTK_NPU_AUTO_PIN_MAX", "10");
+            env.put("SD_MTK_NPU_PREFETCH", "4");
             env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
             env.put("SD_MTK_NPU_DEADLINE", "1");
             env.put("SD_MTK_NPU_TAYLOR", String.valueOf(taylorMode));

@@ -3,43 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<title>Qwen Studio · NPU 890</title>
+<title>Qwen 2.1</title>
 <style>
   :root {
-    /* Google Play Store (CH Play) 2026 Dark Material 3 Expressive Tokens */
     --bg: #131314;
-    --surf-nav: #1B1C1D;
-    --surf-1: #1E1F20;
+    --surf: #1E1F20;
     --surf-2: #282A2C;
     --surf-3: #333538;
     --primary: #A8C7FA;
     --on-primary: #062E6F;
     --primary-cont: #004A77;
     --on-primary-cont: #C2E7FF;
-    --text-1: #E3E3E3;
+    --text: #E3E3E3;
     --text-2: #C4C7C5;
     --text-3: #8E918F;
     --outline: rgba(255, 255, 255, 0.08);
-    --outline-strong: rgba(255, 255, 255, 0.15);
-
-    /* Google AI Generation Aura Palette (Active ONLY while generating!) */
-    --ai-blue: #4285F4;
-    --ai-cyan: #38BDF8;
-    --ai-violet: #A78BFA;
-    --ai-rose: #F472B6;
-    --ai-mint: #34D399;
-
+    --outline-2: rgba(255, 255, 255, 0.15);
     --ok: #4ADE80;
     --warn: #FACC15;
     --err: #F2B8B5;
-    --err-cont: #601410;
-
+    --err-bg: #531715;
+    --ease: cubic-bezier(0.2, 0.0, 0.0, 1.0);
     --ease-decel: cubic-bezier(0.05, 0.7, 0.1, 1.0);
-    --ease-std: cubic-bezier(0.2, 0.0, 0.0, 1.0);
-    --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
-
-    --font-sans: "Google Sans", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    --font-mono: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace;
+    --font: "Google Sans", "Roboto", -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono: ui-monospace, "JetBrains Mono", "Roboto Mono", monospace;
   }
 
   * {
@@ -53,22 +40,17 @@
   html, body {
     height: 100%;
     background: var(--bg);
-    color: var(--text-1);
-    font-family: var(--font-sans);
+    color: var(--text);
+    font-family: var(--font);
     font-size: 14px;
     line-height: 1.45;
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
   }
 
-  .mono {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
-  /* ── App Shell (Zero Idle GPU Layers / 1Hz LTPO Friendly) ── */
   .app {
-    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -76,268 +58,147 @@
     background: var(--bg);
   }
 
-  /* Soft Ambient AI Wash: HIDDEN & ZERO ANIMATION when idle; blooms ONLY while generating! */
-  .gen-ambient {
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 0;
-    display: none;
-    overflow: hidden;
-  }
-  .app.is-generating .gen-ambient {
-    display: block;
-  }
-  .gen-wave {
-    position: absolute;
-    width: 130vw;
-    height: 130vw;
-    border-radius: 50%;
-    will-change: transform;
-  }
-  .gen-wave.w1 {
-    left: -35vw;
-    top: -45vw;
-    background: radial-gradient(circle, rgba(66,133,244,0.28) 0%, rgba(167,139,250,0.12) 40%, rgba(19,19,20,0) 68%);
-    animation: aiWaveA 7s ease-in-out infinite alternate;
-  }
-  .gen-wave.w2 {
-    right: -40vw;
-    top: -25vw;
-    background: radial-gradient(circle, rgba(244,114,182,0.22) 0%, rgba(56,189,248,0.12) 42%, rgba(19,19,20,0) 68%);
-    animation: aiWaveB 8.5s ease-in-out infinite alternate;
-  }
-
-  @keyframes aiWaveA {
-    0% { transform: translate3d(0, 0, 0) scale(0.95); }
-    100% { transform: translate3d(18vw, 12vh, 0) scale(1.16); }
-  }
-  @keyframes aiWaveB {
-    0% { transform: translate3d(0, 0, 0) scale(1.05); }
-    100% { transform: translate3d(-16vw, 14vh, 0) scale(0.92); }
-  }
-
-  /* ── CH Play Style Clean Top App Bar ──────────────────── */
+  /* ── Simple Minimal Top Bar (Zero Clutter) ────────────── */
   .topbar {
-    position: relative;
-    z-index: 10;
     flex-shrink: 0;
     height: 56px;
-    padding: 0 16px;
+    padding: 0 14px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
   }
 
-  .brand {
+  .top-left {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
     min-width: 0;
   }
 
-  .brand-logo {
-    width: 32px;
-    height: 32px;
-    border-radius: 9px;
+  .logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
     flex-shrink: 0;
     display: block;
   }
 
-  .brand-title {
-    font-size: 19px;
+  .model-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--outline);
+    background: var(--surf);
+    color: var(--text);
+    font-size: 13px;
     font-weight: 600;
-    letter-spacing: -0.02em;
-    color: var(--text-1);
-    white-space: nowrap;
+    cursor: pointer;
+    max-width: 195px;
+    transition: transform 120ms var(--ease), background-color 120ms ease;
   }
+  .model-trigger:active { transform: scale(0.96); background: var(--surf-2); }
+  .model-trigger span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .top-right {
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 7px;
     flex-shrink: 0;
   }
 
-  .telem-pill {
+  .temp-tag {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     height: 32px;
-    padding: 0 12px;
+    padding: 0 10px;
     border-radius: 999px;
-    background: var(--surf-1);
-    border: 1px solid var(--outline);
+    background: var(--surf);
     font-size: 11.5px;
     font-weight: 600;
     color: var(--text-2);
   }
-
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: var(--ok);
-    flex-shrink: 0;
-  }
+  .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
   .dot.warn { background: var(--warn); }
   .dot.hot { background: var(--err); }
 
-  .icon-pill {
+  .gal-trigger {
     position: relative;
-    overflow: hidden;
-    width: 34px;
-    height: 34px;
-    border-radius: 999px;
-    background: var(--surf-1);
-    border: 1px solid var(--outline);
-    color: var(--text-2);
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    justify-content: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--outline);
+    background: var(--surf);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 600;
     cursor: pointer;
-    transition: transform 140ms var(--ease-std), background-color 140ms ease;
+    transition: transform 120ms var(--ease), background-color 120ms ease;
   }
-  .icon-pill:active { transform: scale(0.92); background: var(--surf-2); }
-  .icon-pill.island-on { color: var(--text-1); }
-  .icon-pill.island-on::after {
-    content: "";
-    position: absolute;
-    top: 5px;
-    right: 5px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--ok);
-  }
-  .icon-pill.island-needs {
+  .gal-trigger:active { transform: scale(0.95); background: var(--surf-2); }
+  .gal-count-pill {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
     background: var(--primary-cont);
     color: var(--on-primary-cont);
-    border-color: transparent;
+    font-size: 10.5px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
-  /* M3 Ripple (transient only on click) */
-  .m3-ripple {
-    position: absolute;
-    border-radius: 50%;
-    pointer-events: none;
-    background: currentColor;
-    opacity: 0.2;
-    transform: scale(0);
-    transition: transform 480ms var(--ease-std), opacity 480ms var(--ease-std);
-  }
-
-  /* ── Views Stack ──────────────────────────────────────── */
-  .views {
-    position: relative;
-    z-index: 2;
-    flex: 1;
-    overflow: hidden;
-  }
-
-  .view {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    pointer-events: none;
-    transform: translate3d(0, 10px, 0);
-    transition: opacity 220ms var(--ease-decel), transform 260ms var(--ease-decel);
-  }
-  .view.active {
-    opacity: 1;
-    pointer-events: auto;
-    transform: translate3d(0, 0, 0);
-  }
-
-  /* ══ TAB 1: STUDIO (Split Flex: Clean Stage + Always-Reachable Docked Prompt Bar) ══ */
-  .studio-layout {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  }
-
-  .studio-scroll {
+  /* ── Main Center Canvas (Clean, Airy, Focused) ────────── */
+  .canvas {
     flex: 1;
     overflow-y: auto;
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
-    padding: 4px 16px 14px;
+    padding: 6px 16px 12px;
+    display: flex;
+    flex-direction: column;
   }
 
-  /* Banners */
   .banner {
-    display: flex;
+    display: none;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 11px 14px;
-    margin-bottom: 12px;
-    border-radius: 20px;
-    background: var(--surf-1);
-    border: 1px solid var(--outline);
-  }
-  .banner.primary {
-    background: var(--primary-cont);
-    border-color: transparent;
-  }
-  .banner-copy { min-width: 0; flex: 1; }
-  .banner-title { font-size: 13px; font-weight: 600; color: var(--text-1); }
-  .banner-sub { font-size: 11.5px; color: var(--text-2); margin-top: 2px; }
-
-  .pill-btn {
-    position: relative;
-    overflow: hidden;
-    height: 34px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: none;
-    background: var(--surf-2);
-    color: var(--text-1);
-    font-size: 12.5px;
-    font-weight: 600;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    cursor: pointer;
-    flex-shrink: 0;
-    transition: transform 140ms var(--ease-std), background-color 140ms ease;
-  }
-  .pill-btn:active { transform: scale(0.95); }
-  .pill-btn.primary {
-    background: var(--primary);
-    color: var(--on-primary);
-  }
-  .pill-btn.tonal {
+    gap: 10px;
+    padding: 10px 14px;
+    margin-bottom: 10px;
+    border-radius: 16px;
     background: var(--primary-cont);
     color: var(--on-primary-cont);
+    font-size: 12.5px;
   }
-  .pill-btn.ghost {
-    width: 34px;
-    padding: 0;
-    background: transparent;
-    color: var(--text-3);
-  }
+  .banner.show { display: flex; }
 
-  /* Error Banner */
-  .err-card {
+  .err-box {
     display: none;
-    background: var(--err-cont);
-    border-radius: 20px;
-    padding: 13px 14px;
-    margin-bottom: 12px;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+    border-radius: 16px;
+    background: var(--err-bg);
+    color: var(--err);
   }
-  .err-card.show { display: block; }
-  .err-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .err-title { font-size: 13px; font-weight: 600; color: var(--err); }
-  .err-log {
+  .err-box.show { display: block; }
+  .err-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 13px; }
+  .err-pre {
     margin-top: 8px;
-    padding: 9px;
-    border-radius: 12px;
-    background: rgba(0, 0, 0, 0.35);
-    font-size: 10.5px;
+    padding: 8px;
+    border-radius: 10px;
+    background: rgba(0,0,0,0.3);
     color: var(--text-2);
+    font-size: 10.5px;
     max-height: 110px;
     overflow-y: auto;
     white-space: pre-wrap;
@@ -345,1497 +206,891 @@
     user-select: text;
   }
 
-  /* ── Hero Stage Card (Borderless Editorial Feel when Idle; Flowing AI Rim ONLY when Generating!) ── */
-  .stage-shell {
-    position: relative;
-    border-radius: 28px;
-    padding: 0;
-    margin-bottom: 14px;
-    transition: padding 240ms var(--ease-decel);
+  /* Empty Welcome State (Super Basic!) */
+  .empty-state {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px 12px;
   }
-  .stage-shell.generating {
-    padding: 2px;
+  .empty-title { font-size: 20px; font-weight: 600; color: var(--text); margin-top: 14px; letter-spacing: -0.02em; }
+  .empty-sub { font-size: 13px; color: var(--text-3); margin-top: 5px; max-width: 270px; }
+  .starter-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 18px;
+    max-width: 340px;
   }
+  .starter-chip {
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--outline);
+    background: var(--surf);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: transform 120ms var(--ease), background-color 120ms ease;
+  }
+  .starter-chip:active { transform: scale(0.95); background: var(--surf-2); color: var(--text); }
 
-  /* Pure CSS Zero-Blur Conic Rim: display:none when idle -> 0% GPU cost! */
-  .stage-rim-clip {
+  /* Active Artwork / Live Preview Frame */
+  .stage-wrap {
+    display: none;
+    flex-direction: column;
+    width: 100%;
+    margin: auto 0;
+  }
+  .stage-wrap.show { display: flex; }
+
+  .stage-frame {
+    position: relative;
+    border-radius: 24px;
+    padding: 0;
+    background: var(--surf);
+  }
+  .stage-frame.generating { padding: 2px; }
+
+  /* GPU-light flowing rim ONLY when generating (display:none when idle -> 0% GPU!) */
+  .rim-clip {
     display: none;
     position: absolute;
     inset: 0;
-    border-radius: 28px;
+    border-radius: 24px;
     overflow: hidden;
     pointer-events: none;
-    z-index: 0;
   }
-  .stage-shell.generating .stage-rim-clip { display: block; }
-  .stage-rim-spin {
+  .stage-frame.generating .rim-clip { display: block; }
+  .rim-spin {
     position: absolute;
     inset: -65%;
-    background: conic-gradient(from 0deg, var(--ai-blue), var(--ai-cyan), var(--ai-violet), var(--ai-rose), var(--ai-mint), var(--ai-blue));
-    animation: aiSpin 3.8s linear infinite;
+    background: conic-gradient(from 0deg, #4285F4, #38BDF8, #A78BFA, #F472B6, #34D399, #4285F4);
+    animation: rimSpin 3.6s linear infinite;
     will-change: transform;
   }
-  @keyframes aiSpin {
-    0% { transform: rotate(0deg); }
-    100% { transform: rotate(360deg); }
-  }
+  @keyframes rimSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
 
-  .stage-card {
+  .stage-inner {
     position: relative;
     z-index: 1;
-    background: var(--surf-1);
-    border-radius: 26px;
+    border-radius: 22px;
     overflow: hidden;
+    background: #0D0E10;
   }
 
-  .stage-viewport {
+  .stage-box {
     position: relative;
     width: 100%;
     aspect-ratio: 1 / 1;
-    max-height: 390px;
-    background: #0D0E10;
-    overflow: hidden;
+    max-height: 48vh;
     display: flex;
     align-items: center;
     justify-content: center;
+    overflow: hidden;
   }
-  .stage-viewport.landscape { aspect-ratio: 4 / 3; }
-  .stage-viewport.portrait { aspect-ratio: 4 / 5; max-height: 410px; }
+  .stage-box.portrait { aspect-ratio: 3 / 4; max-height: 52vh; }
+  .stage-box.landscape { aspect-ratio: 4 / 3; }
 
   .stage-img {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    object-fit: cover;
-    background: #0D0E10;
+    object-fit: contain;
     opacity: 0;
-    transition: opacity 260ms var(--ease-decel);
+    transition: opacity 240ms var(--ease-decel);
   }
-  .stage-img.contain { object-fit: contain; }
   .stage-img.visible { opacity: 1; }
   .stage-img.clickable { cursor: pointer; }
 
-  /* Play-Store Style Overlay Scrim on Latest Artwork (zero extra card chrome!) */
-  .artwork-scrim {
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    padding: 36px 14px 12px;
-    background: linear-gradient(180deg, rgba(13,14,16,0) 0%, rgba(13,14,16,0.72) 48%, rgba(13,14,16,0.92) 100%);
-    display: none;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: 10px;
-    z-index: 4;
-    pointer-events: none;
-  }
-  .artwork-scrim.show { display: flex; }
-  .scrim-meta { min-width: 0; flex: 1; }
-  .scrim-title {
-    font-size: 13.5px;
-    font-weight: 600;
-    color: #FFFFFF;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .scrim-sub {
-    font-size: 11px;
-    color: rgba(227, 227, 227, 0.78);
-    margin-top: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .scrim-actions {
-    display: flex;
-    gap: 6px;
-    pointer-events: auto;
-    flex-shrink: 0;
-  }
-  .scrim-btn {
-    position: relative;
-    overflow: hidden;
-    width: 34px;
-    height: 34px;
-    border-radius: 999px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(30, 31, 32, 0.82);
-    color: #FFFFFF;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: transform 140ms var(--ease-std);
-  }
-  .scrim-btn:active { transform: scale(0.91); }
-
-  /* Empty Editorial Viewfinder (Static, Zero Idle Animation!) */
-  .stage-empty {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    padding: 28px 20px;
-    width: 100%;
-    height: 100%;
-    background: radial-gradient(circle at 50% 35%, rgba(66,133,244,0.16) 0%, rgba(167,139,250,0.08) 42%, rgba(13,14,16,0) 75%);
-  }
-  .empty-title { font-size: 16px; font-weight: 600; color: var(--text-1); margin-top: 12px; }
-  .empty-sub { font-size: 12.5px; color: var(--text-3); margin-top: 4px; max-width: 260px; }
-
-  /* Pre-Step-1 Flowing AI Gradient Canvas (Zero blur, pure GPU-light radial waves, ONLY mounted when generating!) */
-  .draft-placeholder {
+  /* Pre-Step-1 Clean Waiting State (Zero blur, lightweight radial wave ONLY while generating) */
+  .wait-layer {
     position: absolute;
     inset: 0;
     display: none;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    background: #101218;
-    padding: 24px;
     text-align: center;
-    z-index: 3;
+    padding: 20px;
+    background: #101218;
+    z-index: 2;
     overflow: hidden;
   }
-  .draft-placeholder.show { display: flex; }
-
-  .ai-mesh-blob {
+  .wait-layer.show { display: flex; }
+  .wait-wave {
     position: absolute;
-    width: 110%;
-    height: 110%;
+    width: 120%;
+    height: 120%;
     border-radius: 50%;
+    background: radial-gradient(circle, rgba(66,133,244,0.36) 0%, rgba(167,139,250,0.16) 40%, transparent 68%);
+    animation: waitPulse 3.6s ease-in-out infinite alternate;
     will-change: transform;
   }
-  .ai-mesh-blob.b1 {
-    left: -35%; top: -35%;
-    background: radial-gradient(circle, rgba(66,133,244,0.55) 0%, rgba(66,133,244,0.18) 38%, transparent 66%);
-    animation: blobA 4.8s ease-in-out infinite alternate;
+  @keyframes waitPulse {
+    0% { transform: translate3d(-8%, -6%, 0) scale(0.92); }
+    100% { transform: translate3d(8%, 6%, 0) scale(1.16); }
   }
-  .ai-mesh-blob.b2 {
-    right: -35%; bottom: -35%;
-    background: radial-gradient(circle, rgba(167,139,250,0.55) 0%, rgba(244,114,182,0.22) 40%, transparent 68%);
-    animation: blobB 5.6s ease-in-out infinite alternate;
-  }
-  .ai-mesh-blob.b3 {
-    left: 5%; top: 5%;
-    background: radial-gradient(circle, rgba(56,189,248,0.42) 0%, rgba(52,211,153,0.16) 40%, transparent 65%);
-    animation: blobC 4.2s ease-in-out infinite alternate;
-  }
-  @keyframes blobA {
-    0% { transform: translate3d(0, 0, 0) scale(0.9); }
-    100% { transform: translate3d(26%, 24%, 0) scale(1.22); }
-  }
-  @keyframes blobB {
-    0% { transform: translate3d(0, 0, 0) scale(1.12); }
-    100% { transform: translate3d(-24%, -20%, 0) scale(0.88); }
-  }
-  @keyframes blobC {
-    0% { transform: translate3d(-14%, 14%, 0) scale(0.85); }
-    100% { transform: translate3d(16%, -12%, 0) scale(1.25); }
-  }
+  .wait-title { position: relative; z-index: 1; font-size: 14px; font-weight: 600; color: #FFFFFF; }
+  .wait-sub { position: relative; z-index: 1; font-size: 12px; color: var(--text-2); margin-top: 4px; }
 
-  .ai-wave-core {
-    position: relative;
-    z-index: 2;
-    width: 78px;
-    height: 78px;
-    border-radius: 24px;
-    background: rgba(19, 19, 20, 0.78);
-    border: 1px solid rgba(168, 199, 250, 0.3);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    margin-bottom: 14px;
-  }
-  .ai-wave-core::before,
-  .ai-wave-core::after {
-    content: "";
+  .draft-badge {
     position: absolute;
-    inset: -4px;
-    border-radius: 28px;
-    border: 1.5px solid rgba(168, 199, 250, 0.55);
-    animation: waveSpread 2.2s var(--ease-decel) infinite;
-    will-change: transform, opacity;
-  }
-  .ai-wave-core::after {
-    border-color: rgba(167, 139, 250, 0.5);
-    animation-delay: 1.1s;
-  }
-  @keyframes waveSpread {
-    0% { transform: scale(0.96); opacity: 0.75; }
-    100% { transform: scale(1.75); opacity: 0; }
-  }
-
-  .draft-wait-title { position: relative; z-index: 2; font-size: 14px; font-weight: 600; color: #FFFFFF; }
-  .draft-wait-sub { position: relative; z-index: 2; font-size: 11.5px; color: rgba(227,227,227,0.78); margin-top: 4px; }
-
-  /* Stage Top HUD */
-  .stage-hud {
-    position: absolute;
-    left: 12px; right: 12px; top: 12px;
+    left: 10px;
+    top: 10px;
+    z-index: 4;
     display: none;
-    align-items: center;
-    justify-content: space-between;
-    pointer-events: none;
-    z-index: 5;
-  }
-  .stage-hud.show { display: flex; }
-
-  .hud-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 11px;
+    padding: 4px 10px;
     border-radius: 999px;
-    background: rgba(19, 19, 20, 0.85);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    color: var(--text-1);
+    background: rgba(19, 19, 20, 0.82);
+    border: 1px solid var(--outline-2);
+    color: #FFFFFF;
     font-size: 11px;
     font-weight: 600;
-    pointer-events: auto;
   }
-  .hud-pill.ai {
-    background: linear-gradient(115deg, #4285F4, #9B72CB, #F472B6);
-    border-color: transparent;
-    color: #FFFFFF;
-  }
-  .hud-pill.ok {
-    background: rgba(16, 42, 28, 0.92);
-    border-color: rgba(74, 222, 128, 0.45);
-    color: var(--ok);
-  }
+  .draft-badge.show { display: inline-block; }
 
-  /* Step Draft Filmstrip */
+  /* Step Filmstrip */
   .filmstrip {
     display: none;
     align-items: center;
-    gap: 7px;
-    padding: 9px 14px;
-    background: #17181A;
+    gap: 6px;
+    padding: 8px 12px;
+    background: var(--surf);
     border-top: 1px solid var(--outline);
     overflow-x: auto;
     scrollbar-width: none;
   }
   .filmstrip::-webkit-scrollbar { display: none; }
   .filmstrip.show { display: flex; }
-  .film-label { font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: var(--text-3); flex-shrink: 0; }
-  .film-item {
+  .film-btn {
     position: relative;
-    width: 42px; height: 42px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 8px;
     overflow: hidden;
     border: 2px solid transparent;
-    background: var(--surf-2);
     flex-shrink: 0;
     cursor: pointer;
-    transition: transform 140ms var(--ease-std), border-color 140ms ease;
+    background: var(--surf-2);
   }
-  .film-item:active { transform: scale(0.92); }
-  .film-item.active { border-color: var(--primary); }
-  .film-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .film-step {
+  .film-btn.active { border-color: var(--primary); }
+  .film-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .film-tag {
     position: absolute; right: 2px; bottom: 2px;
-    padding: 1px 4px; border-radius: 4px;
-    background: rgba(19,19,20,0.85); color: #FFF; font-size: 9px; font-weight: 700; line-height: 1.1;
+    padding: 1px 3px; border-radius: 3px;
+    background: rgba(0,0,0,0.8); color: #FFF; font-size: 9px; font-weight: 700; line-height: 1;
   }
-  .film-live-btn {
-    height: 28px; padding: 0 11px; border-radius: 999px;
-    border: 1px solid var(--outline-strong); background: var(--surf-2); color: var(--text-2);
-    font-size: 10.5px; font-weight: 700; flex-shrink: 0; cursor: pointer; margin-left: auto;
+  .film-live {
+    margin-left: auto;
+    height: 26px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid var(--outline-2); background: var(--surf-2); color: var(--text-2);
+    font-size: 10.5px; font-weight: 700; flex-shrink: 0; cursor: pointer;
   }
-  .film-live-btn.pinned { background: var(--primary-cont); border-color: var(--primary); color: var(--on-primary-cont); }
+  .film-live.on { background: var(--primary-cont); border-color: var(--primary); color: var(--on-primary-cont); }
 
-  /* Active Generation Footer */
-  .gen-footer {
+  /* Simple Progress Bar Row (while generating) */
+  .gen-bar {
     display: none;
-    padding: 14px 16px;
+    padding: 12px 14px;
+    background: var(--surf);
     border-top: 1px solid var(--outline);
-    background: var(--surf-1);
   }
-  .gen-footer.show { display: block; }
-  .gen-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
-  .gen-phase { font-size: 13.5px; font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .gen-pct { font-size: 14px; font-weight: 700; color: var(--primary); flex-shrink: 0; }
-
-  .seg-rail { display: flex; gap: 4px; height: 6px; width: 100%; margin-bottom: 12px; }
-  .seg-track { height: 100%; background: var(--surf-3); border-radius: 999px; overflow: hidden; }
-  .seg-track.s-llm { flex: 10; }
-  .seg-track.s-dit { flex: 78; }
-  .seg-track.s-vae { flex: 12; }
-  .seg-fill {
-    height: 100%; width: 100%; border-radius: 999px;
-    transform-origin: left center; transform: scaleX(0);
-    transition: transform 260ms var(--ease-decel);
-  }
-  .seg-track.s-llm .seg-fill { background: var(--ai-blue); }
-  .seg-track.s-dit .seg-fill {
-    background: linear-gradient(90deg, var(--ai-blue), var(--ai-cyan), var(--ai-violet), var(--ai-rose), var(--ai-blue));
-    background-size: 240% 100%;
-  }
-  .stage-shell.generating .seg-track.s-dit .seg-fill {
-    animation: aiShimmer 2.6s linear infinite;
-  }
-  .seg-track.s-vae .seg-fill { background: var(--ok); }
-  @keyframes aiShimmer {
-    0% { background-position: 0% 50%; }
-    100% { background-position: 240% 50%; }
-  }
-
-  .gen-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-  .metric-box { background: var(--surf-2); border-radius: 14px; padding: 8px 10px; }
-  .metric-k { font-size: 9.5px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-3); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .metric-v { font-size: 12px; font-weight: 700; color: var(--text-1); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .gen-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .bg-note { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); min-width: 0; }
-  .bg-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--primary); flex-shrink: 0; }
-
-  /* ── Studio Quick Shelf (CH Play Editorial Section Row) ── */
-  .shelf-head {
+  .gen-bar.show { display: block; }
+  .gen-top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 2px 2px 10px;
+    gap: 8px;
+    margin-bottom: 8px;
   }
-  .shelf-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--text-1);
-    letter-spacing: -0.01em;
+  .gen-label { font-size: 13px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .gen-pct { font-size: 13px; font-weight: 700; color: var(--primary); flex-shrink: 0; }
+  .prog-track { height: 5px; width: 100%; border-radius: 999px; background: var(--surf-3); overflow: hidden; margin-bottom: 10px; }
+  .prog-fill {
+    height: 100%; width: 100%; border-radius: 999px;
+    background: linear-gradient(90deg, #4285F4, #A78BFA, #F472B6);
+    transform-origin: left center; transform: scaleX(0);
+    transition: transform 240ms var(--ease-decel);
   }
-  .shelf-more {
-    border: none;
-    background: transparent;
-    color: var(--primary);
-    font-size: 12.5px;
+  .gen-bot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-3);
+  }
+
+  /* Clean Action Strip below Idle Image */
+  .img-actions-row {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding: 0 2px;
+  }
+  .img-actions-row.show { display: flex; }
+  .img-meta-line {
+    font-size: 12px;
+    color: var(--text-3);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
+  }
+  .img-btns { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .sm-btn {
+    height: 32px;
+    padding: 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--outline);
+    background: var(--surf);
+    color: var(--text);
+    font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    gap: 5px;
     cursor: pointer;
-    padding: 4px 6px;
-    border-radius: 999px;
+    transition: transform 120ms var(--ease), background-color 120ms ease;
   }
-  .shelf-more:active { background: var(--surf-1); }
+  .sm-btn:active { transform: scale(0.95); background: var(--surf-2); }
+  .sm-btn.primary { background: var(--primary); border-color: transparent; color: var(--on-primary); }
+  .sm-btn.danger { color: var(--err); }
 
-  .quick-rail {
-    display: flex;
-    gap: 10px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 4px;
-  }
-  .quick-rail::-webkit-scrollbar { display: none; }
-
-  .quick-preset {
-    position: relative;
-    overflow: hidden;
+  /* ── Bottom Unified Gemini/ChatGPT Input Bar ──────────── */
+  .dock {
     flex-shrink: 0;
-    width: 146px;
-    border-radius: 20px;
-    padding: 12px;
-    border: none;
-    text-align: left;
-    cursor: pointer;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    min-height: 92px;
-    transition: transform 140ms var(--ease-std);
-  }
-  .quick-preset:active { transform: scale(0.95); }
-  .qp-tag {
-    align-self: flex-start;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(19, 19, 20, 0.36);
-    color: #FFFFFF;
-    font-size: 10px;
-    font-weight: 700;
-  }
-  .qp-name {
-    font-size: 13.5px;
-    font-weight: 700;
-    color: #FFFFFF;
-    margin-top: 12px;
-    line-height: 1.25;
-  }
-
-  /* ── Docked Floating CH Play / Gemini Prompt Bar ──────── */
-  .dock-composer {
-    flex-shrink: 0;
-    padding: 8px 14px 10px;
+    padding: 8px 14px 12px;
     background: var(--bg);
     border-top: 1px solid var(--outline);
   }
 
-  .assist-row {
-    display: flex;
-    gap: 7px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    margin-bottom: 9px;
+  /* Attached Reference Image Preview (appears automatically when user attaches image!) */
+  .attach-chip {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    margin-bottom: 8px;
+    border-radius: 16px;
+    background: var(--surf);
+    border: 1px solid var(--primary-cont);
   }
-  .assist-row::-webkit-scrollbar { display: none; }
-
-  .assist-chip {
-    position: relative;
-    overflow: hidden;
+  .attach-chip.show { display: flex; }
+  .attach-thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    object-fit: cover;
+    display: block;
     flex-shrink: 0;
-    height: 32px;
-    padding: 0 12px;
+    background: var(--surf-2);
+  }
+  .attach-copy { flex: 1; min-width: 0; }
+  .attach-title { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .attach-sub { font-size: 11px; color: var(--primary); }
+  .attach-rm {
+    width: 28px; height: 28px; border-radius: 999px; border: none;
+    background: var(--surf-2); color: var(--text-2);
+    display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0;
+  }
+
+  .quick-tools {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 8px;
+  }
+
+  .tool-pill {
+    height: 30px;
+    padding: 0 11px;
     border-radius: 999px;
     border: 1px solid var(--outline);
-    background: var(--surf-1);
+    background: var(--surf);
     color: var(--text-2);
     font-size: 12px;
     font-weight: 600;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
     cursor: pointer;
-    transition: transform 130ms var(--ease-std), background-color 140ms ease, color 140ms ease;
+    transition: transform 120ms var(--ease), background-color 120ms ease;
   }
-  .assist-chip:active { transform: scale(0.95); }
-  .assist-chip.on {
-    background: var(--primary-cont);
-    border-color: transparent;
-    color: var(--on-primary-cont);
-  }
+  .tool-pill:active { transform: scale(0.95); background: var(--surf-2); }
 
-  .ref-mini {
-    display: none;
-    align-items: center;
-    gap: 9px;
-    padding: 7px 10px;
-    margin-bottom: 8px;
-    border-radius: 16px;
-    background: var(--surf-1);
-    border: 1px solid var(--outline);
-  }
-  .ref-mini.show { display: flex; }
-  .ref-mini-img {
-    width: 34px; height: 34px; border-radius: 9px; background: var(--surf-2);
-    overflow: hidden; display: flex; align-items: center; justify-content: center;
-    color: var(--text-3); flex-shrink: 0;
-  }
-  .ref-mini-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .ref-mini-txt { flex: 1; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  /* Sleek Expressive Pill Capsule (Always Reachable!) */
-  .prompt-capsule {
+  /* Unified Prompt Pill (Image Attach + Text + Send/Create) */
+  .input-pill {
     display: flex;
     align-items: flex-end;
-    gap: 8px;
-    padding: 6px 6px 6px 16px;
-    border-radius: 28px;
-    background: var(--surf-1);
+    gap: 6px;
+    padding: 6px 6px 6px 8px;
+    border-radius: 26px;
+    background: var(--surf);
     border: 1.5px solid var(--outline);
-    transition: border-color 180ms var(--ease-std), background-color 180ms ease;
+    transition: border-color 160ms var(--ease), background-color 160ms ease;
   }
-  .prompt-capsule:focus-within {
+  .input-pill:focus-within {
     background: var(--surf-2);
     border-color: var(--primary);
   }
 
-  .prompt-input {
+  .attach-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 999px;
+    border: none;
+    background: var(--surf-2);
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 120ms var(--ease), background-color 120ms ease, color 120ms ease;
+  }
+  .attach-btn:active { transform: scale(0.92); }
+  .attach-btn.has-img {
+    background: var(--primary-cont);
+    color: var(--on-primary-cont);
+  }
+
+  .prompt-ta {
     flex: 1;
     min-height: 38px;
     max-height: 112px;
-    padding: 8px 0;
+    padding: 8px 4px;
     border: none;
     background: transparent;
-    color: var(--text-1);
-    font-family: var(--font-sans);
+    color: var(--text);
+    font-family: var(--font);
     font-size: 14.5px;
     line-height: 1.4;
     resize: none;
     outline: none;
     user-select: text;
   }
-  .prompt-input::placeholder { color: var(--text-3); }
+  .prompt-ta::placeholder { color: var(--text-3); }
 
-  .prompt-x {
-    width: 28px;
-    height: 28px;
-    margin-bottom: 5px;
-    border-radius: 999px;
-    border: none;
-    background: var(--surf-3);
-    color: var(--text-2);
-    display: none;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    flex-shrink: 0;
-  }
-  .prompt-x.show { display: flex; }
-
-  .gen-fab {
-    position: relative;
-    overflow: hidden;
-    height: 42px;
+  .send-btn {
+    height: 38px;
     padding: 0 16px;
     border-radius: 999px;
     border: none;
-    background: linear-gradient(125deg, #4285F4 0%, #8B5CF6 60%, #EC4899 100%);
-    color: #FFFFFF;
+    background: var(--primary);
+    color: var(--on-primary);
     font-size: 13.5px;
     font-weight: 700;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 6px;
+    gap: 5px;
     cursor: pointer;
     flex-shrink: 0;
-    transition: transform 140ms var(--ease-std), opacity 160ms ease;
+    transition: transform 120ms var(--ease), opacity 140ms ease;
   }
-  .gen-fab:active:not(:disabled) { transform: scale(0.94); }
-  .gen-fab:disabled {
-    background: var(--surf-3);
-    color: var(--text-3);
-    cursor: not-allowed;
-  }
-  .gen-fab-eta {
-    font-size: 11px;
-    opacity: 0.9;
-    font-weight: 600;
-  }
+  .send-btn:active:not(:disabled) { transform: scale(0.94); }
+  .send-btn:disabled { background: var(--surf-3); color: var(--text-3); cursor: not-allowed; }
 
-  /* ══ TAB 2: KHÁM PHÁ PRESETS (AUTHENTIC GOOGLE PLAY STORE EDITORIAL DESIGN!) ══ */
-  .scroll-view {
-    height: 100%;
-    overflow-y: auto;
-    overflow-x: hidden;
-    -webkit-overflow-scrolling: touch;
-    padding: 6px 0 28px;
-  }
-
-  .sec-pad { padding: 0 16px; }
-  .play-h1 { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; color: var(--text-1); }
-  .play-sub { font-size: 12.5px; color: var(--text-3); margin-top: 2px; }
-
-  /* Featured Peeking Wide Editorial Carousel (Classic CH Play Signature!) */
-  .featured-rail {
-    display: flex;
-    gap: 12px;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    scrollbar-width: none;
-    padding: 12px 16px 18px;
-  }
-  .featured-rail::-webkit-scrollbar { display: none; }
-
-  .feat-card {
-    position: relative;
-    overflow: hidden;
-    flex: 0 0 84%;
-    scroll-snap-align: start;
-    border-radius: 26px;
-    min-height: 196px;
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    cursor: pointer;
-    transition: transform 150ms var(--ease-std);
-  }
-  .feat-card:active { transform: scale(0.98); }
-
-  /* Abstract geometric vector accent inside featured card (zero blur, ultra crisp!) */
-  .feat-art {
-    position: absolute;
-    right: -14px;
-    top: -14px;
-    width: 150px;
-    height: 150px;
-    opacity: 0.22;
-    pointer-events: none;
-  }
-
-  .feat-top {
-    position: relative;
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .feat-badge {
-    padding: 4px 10px;
-    border-radius: 999px;
-    background: rgba(19, 19, 20, 0.42);
-    color: #FFFFFF;
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-  }
-
-  .feat-body {
-    position: relative;
-    z-index: 1;
-    margin-top: 20px;
-  }
-  .feat-title {
-    font-size: 20px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    color: #FFFFFF;
-    line-height: 1.2;
-  }
-  .feat-desc {
-    font-size: 12.5px;
-    color: rgba(255, 255, 255, 0.86);
-    margin-top: 5px;
-    line-height: 1.38;
-  }
-
-  .feat-foot {
-    position: relative;
-    z-index: 1;
-    margin-top: 14px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-  .feat-specs {
-    font-size: 11.5px;
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.85);
-  }
-  .feat-cta {
-    height: 34px;
-    padding: 0 16px;
-    border-radius: 999px;
-    border: none;
-    background: #FFFFFF;
-    color: #131314;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  /* CH Play Category Chips */
-  .cat-rail {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding: 0 16px 14px;
-  }
-  .cat-rail::-webkit-scrollbar { display: none; }
-
-  .cat-chip {
-    position: relative;
-    overflow: hidden;
-    flex-shrink: 0;
-    height: 34px;
-    padding: 0 15px;
-    border-radius: 10px;
-    border: 1px solid var(--outline-strong);
-    background: transparent;
-    color: var(--text-2);
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: transform 130ms var(--ease-std), background-color 140ms ease, color 140ms ease, border-color 140ms ease;
-  }
-  .cat-chip:active { transform: scale(0.95); }
-  .cat-chip.active {
-    background: var(--primary-cont);
-    border-color: transparent;
-    color: var(--on-primary-cont);
-  }
-
-  /* CH Play Top-Charts Style Preset List Rows (Zero Card Clutter!) */
-  .chart-list {
-    padding: 0 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .chart-row {
-    position: relative;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    gap: 13px;
-    padding: 10px 8px;
-    border-radius: 18px;
-    cursor: pointer;
-    transition: background-color 140ms ease, transform 130ms var(--ease-std);
-  }
-  .chart-row:active { background: var(--surf-1); transform: scale(0.99); }
-
-  .chart-rank {
-    width: 18px;
-    text-align: center;
-    font-size: 12.5px;
-    font-weight: 600;
-    color: var(--text-3);
-    flex-shrink: 0;
-  }
-
-  .chart-icon {
-    width: 54px;
-    height: 54px;
-    border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #FFFFFF;
-    flex-shrink: 0;
-  }
-
-  .chart-info { min-width: 0; flex: 1; }
-  .chart-name {
-    font-size: 14.5px;
-    font-weight: 600;
-    color: var(--text-1);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .chart-desc {
-    font-size: 12px;
-    color: var(--text-3);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-top: 2px;
-  }
-  .chart-meta {
-    font-size: 11px;
-    color: var(--text-2);
-    margin-top: 3px;
-  }
-
-  .chart-btn {
-    height: 32px;
-    padding: 0 15px;
-    border-radius: 999px;
-    border: none;
-    background: var(--primary-cont);
-    color: var(--on-primary-cont);
-    font-size: 12.5px;
-    font-weight: 600;
-    flex-shrink: 0;
-    cursor: pointer;
-  }
-
-  /* ══ TAB 3: THƯ VIỆN (GALLERY) ══ */
-  .gal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 0 16px 12px;
-  }
-  .gal-grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-    padding: 0 16px;
-  }
-  @media (min-width: 600px) {
-    .gal-grid { grid-template-columns: repeat(3, 1fr); }
-  }
-
-  .gal-card {
-    position: relative;
-    aspect-ratio: 1 / 1;
-    border-radius: 20px;
-    overflow: hidden;
-    background: var(--surf-1);
-    cursor: pointer;
-    content-visibility: auto;
-    contain-intrinsic-size: 180px;
-    transition: transform 140ms var(--ease-std);
-  }
-  .gal-card:active { transform: scale(0.96); }
-  .gal-card img {
-    width: 100%; height: 100%; object-fit: cover; display: block;
-    opacity: 0; transition: opacity 200ms ease;
-  }
-  .gal-card img.loaded { opacity: 1; }
-  .gal-badge {
-    position: absolute; left: 8px; bottom: 8px;
-    padding: 3px 8px; border-radius: 999px;
-    background: rgba(19, 19, 20, 0.8); color: #FFFFFF;
-    font-size: 10px; font-weight: 700;
-  }
-
-  .gal-empty { padding: 64px 20px; text-align: center; color: var(--text-3); }
-  .gal-empty-title { font-size: 14.5px; font-weight: 600; color: var(--text-2); margin-top: 10px; }
-
-  /* ── Authentic CH Play 3-Tab M3 Navigation Bar ────────── */
-  .bottom-nav {
-    position: relative;
-    z-index: 15;
-    flex-shrink: 0;
-    height: 68px;
-    padding: 6px 12px 8px;
-    background: var(--surf-nav);
-    border-top: 1px solid var(--outline);
-    display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 4px;
-  }
-
-  .nav-item {
-    border: none;
-    background: transparent;
-    color: var(--text-2);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    cursor: pointer;
-    font-size: 11.5px;
-    font-weight: 600;
-  }
-  .nav-pill {
-    position: relative;
-    width: 62px;
-    height: 32px;
-    border-radius: 999px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .nav-pill::before {
-    content: "";
-    position: absolute;
+  /* ── Clean Gallery Overlay ────────────────────────────── */
+  .gal-overlay {
+    position: fixed;
     inset: 0;
-    border-radius: 999px;
-    background: var(--primary-cont);
-    transform: scaleX(0.35);
-    opacity: 0;
-    transition: transform 240ms var(--ease-spring), opacity 160ms ease;
+    z-index: 50;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    transform: translate3d(100%, 0, 0);
+    transition: transform 280ms var(--ease-decel);
   }
-  .nav-item.active .nav-pill::before { transform: scaleX(1); opacity: 1; }
-  .nav-pill svg { position: relative; z-index: 1; }
-  .nav-item.active { color: var(--text-1); }
-  .nav-item.active .nav-pill { color: var(--on-primary-cont); }
+  .gal-overlay.open { transform: translate3d(0, 0, 0); }
 
-  .nav-badge {
-    position: absolute;
-    top: 2px; right: 7px; z-index: 2;
-    min-width: 17px; height: 17px; padding: 0 5px;
-    border-radius: 999px;
-    background: var(--primary); color: var(--on-primary);
-    font-size: 10px; font-weight: 700;
-    display: none; align-items: center; justify-content: center;
+  .gal-top {
+    flex-shrink: 0;
+    height: 56px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--outline);
+  }
+  .gal-top-left { display: flex; align-items: center; gap: 10px; }
+  .gal-title { font-size: 17px; font-weight: 600; }
+
+  .icon-btn {
+    width: 36px; height: 36px; border-radius: 999px;
+    border: none; background: transparent; color: var(--text);
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .icon-btn:active { background: var(--surf-2); }
+
+  .gal-body {
+    flex: 1;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 12px 14px 24px;
+  }
+  .gal-filters { display: flex; gap: 7px; margin-bottom: 12px; }
+  .f-chip {
+    height: 32px; padding: 0 14px; border-radius: 999px;
+    border: 1px solid var(--outline); background: var(--surf); color: var(--text-2);
+    font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .f-chip.active { background: var(--primary-cont); border-color: transparent; color: var(--on-primary-cont); }
+
+  .gal-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+  @media (min-width: 600px) { .gal-grid { grid-template-columns: repeat(3, 1fr); } }
+  .gal-tile {
+    position: relative; aspect-ratio: 1 / 1; border-radius: 16px;
+    overflow: hidden; background: var(--surf); cursor: pointer;
+    content-visibility: auto; contain-intrinsic-size: 170px;
+  }
+  .gal-tile:active { transform: scale(0.97); }
+  .gal-tile img { width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity 180ms ease; }
+  .gal-tile img.loaded { opacity: 1; }
+  .gal-tag {
+    position: absolute; left: 7px; bottom: 7px;
+    padding: 2px 7px; border-radius: 999px;
+    background: rgba(19,19,20,0.78); color: #FFF; font-size: 10px; font-weight: 700;
   }
 
-  /* ── M3 Bottom Sheets ─────────────────────────────────── */
-  .sheet-backdrop {
-    position: fixed; inset: 0;
-    background: rgba(0, 0, 0, 0.62);
-    z-index: 60; opacity: 0; pointer-events: none;
-    transition: opacity 220ms ease;
+  /* ── Clean Bottom Sheets ──────────────────────────────── */
+  .backdrop {
+    position: fixed; inset: 0; z-index: 60;
+    background: rgba(0, 0, 0, 0.6);
+    opacity: 0; pointer-events: none; transition: opacity 200ms ease;
   }
-  .sheet-backdrop.open { opacity: 1; pointer-events: auto; }
+  .backdrop.open { opacity: 1; pointer-events: auto; }
 
   .sheet {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 65;
-    background: var(--surf-1);
-    border-top: 1px solid var(--outline-strong);
-    border-radius: 28px 28px 0 0;
-    padding: 12px 20px 24px;
-    max-height: 84vh; overflow-y: auto;
+    background: var(--surf);
+    border-top: 1px solid var(--outline-2);
+    border-radius: 26px 26px 0 0;
+    padding: 10px 18px 24px;
+    max-height: 82vh; overflow-y: auto;
     transform: translate3d(0, 105%, 0);
-    transition: transform 320ms var(--ease-decel);
+    transition: transform 280ms var(--ease-decel);
   }
   .sheet.open { transform: translate3d(0, 0, 0); }
-  .sheet-handle { width: 34px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.22); margin: 0 auto 14px; }
-  .sheet-title { font-size: 17px; font-weight: 600; color: var(--text-1); margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; }
+  .handle { width: 32px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.2); margin: 0 auto 14px; }
+  .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-size: 16px; font-weight: 600; }
 
-  .option-card {
-    position: relative; overflow: hidden;
-    padding: 13px 14px; border-radius: 18px;
+  .opt-row {
+    padding: 12px 14px; border-radius: 16px;
     background: var(--surf-2); border: 1.5px solid transparent;
     margin-bottom: 8px; cursor: pointer;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    transition: transform 140ms var(--ease-std), background-color 140ms ease, border-color 140ms ease;
   }
-  .option-card:active { transform: scale(0.98); }
-  .option-card.selected { background: var(--primary-cont); border-color: var(--primary); }
-  .option-card.disabled { opacity: 0.4; pointer-events: none; }
-  .opt-name { font-size: 14px; font-weight: 600; color: var(--text-1); }
+  .opt-row.selected { background: var(--primary-cont); border-color: var(--primary); }
+  .opt-row.disabled { opacity: 0.4; pointer-events: none; }
+  .opt-name { font-size: 14px; font-weight: 600; color: var(--text); }
   .opt-desc { font-size: 12px; color: var(--text-2); margin-top: 2px; }
-  .opt-tag { font-size: 11px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: var(--surf-3); color: var(--text-2); flex-shrink: 0; }
-  .option-card.selected .opt-tag { background: var(--primary); color: var(--on-primary); }
+  .opt-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--surf-3); color: var(--text-2); flex-shrink: 0;
+  }
+  .opt-row.selected .opt-badge { background: var(--primary); color: var(--on-primary); }
 
-  .sec-label { font-size: 11.5px; font-weight: 600; color: var(--text-2); margin: 14px 0 8px; }
-  .sec-label:first-of-type { margin-top: 2px; }
-  .pill-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  .pill-grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
-  .sel-pill {
-    position: relative; overflow: hidden;
-    height: 40px; border-radius: 12px;
-    background: var(--surf-2); border: 1px solid var(--outline);
-    color: var(--text-2); font-size: 12.5px; font-weight: 600;
+  .sec-lbl { font-size: 11.5px; font-weight: 600; color: var(--text-2); margin: 14px 0 8px; }
+  .sec-lbl:first-of-type { margin-top: 2px; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .choice {
+    height: 38px; border-radius: 12px; border: 1px solid var(--outline);
+    background: var(--surf-2); color: var(--text-2); font-size: 12.5px; font-weight: 600;
     cursor: pointer; display: flex; align-items: center; justify-content: center;
-    transition: transform 130ms var(--ease-std), background-color 140ms ease, color 140ms ease;
   }
-  .sel-pill:active { transform: scale(0.95); }
-  .sel-pill.active { background: var(--primary); border-color: transparent; color: var(--on-primary); }
+  .choice.active { background: var(--primary); border-color: transparent; color: var(--on-primary); }
 
-  .range-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; background: var(--surf-2); border-radius: 16px; }
-  .range-row input[type="range"] { flex: 1; accent-color: var(--primary); }
-  .range-val { min-width: 44px; text-align: right; font-size: 13px; font-weight: 700; color: var(--primary); }
+  .range-box { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surf-2); }
+  .range-box input { flex: 1; accent-color: var(--primary); }
+  .range-val { min-width: 44px; text-align: right; font-weight: 700; color: var(--primary); font-size: 13px; }
 
-  .field-row { display: flex; gap: 8px; align-items: center; }
-  .text-input {
-    flex: 1; height: 42px; padding: 0 14px; border-radius: 14px;
-    background: var(--surf-2); border: 1.5px solid transparent;
-    color: var(--text-1); font-size: 13.5px; outline: none; user-select: text;
+  .seed-row { display: flex; gap: 8px; }
+  .seed-in {
+    flex: 1; height: 40px; padding: 0 12px; border-radius: 12px;
+    background: var(--surf-2); border: 1px solid var(--outline); color: var(--text);
+    font-size: 13px; outline: none; user-select: text;
   }
-  .text-input:focus { border-color: var(--primary); }
+  .seed-in:focus { border-color: var(--primary); }
 
-  .toggle-row {
+  /* Simple Preset List inside Sheet */
+  .preset-item {
     display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    padding: 12px 14px; margin-top: 8px; border-radius: 16px; background: var(--surf-2); cursor: pointer;
+    padding: 11px 12px; border-radius: 14px; background: var(--surf-2);
+    margin-bottom: 7px; cursor: pointer;
   }
-  .toggle-title { font-size: 13.5px; font-weight: 600; color: var(--text-1); }
-  .toggle-sub { font-size: 11.5px; color: var(--text-3); margin-top: 2px; }
-  .m3-switch {
-    width: 46px; height: 26px; border-radius: 999px;
-    background: var(--surf-3); border: 2px solid var(--text-3);
-    position: relative; flex-shrink: 0; transition: background-color 180ms ease, border-color 180ms ease;
-  }
-  .m3-switch::after {
-    content: ""; position: absolute; left: 3px; top: 3px; width: 16px; height: 16px; border-radius: 50%;
-    background: var(--text-3); transition: transform 220ms var(--ease-spring), background-color 160ms ease;
-  }
-  .m3-switch.on { background: var(--primary); border-color: var(--primary); }
-  .m3-switch.on::after { transform: translate3d(20px, 0, 0); background: var(--on-primary); }
+  .preset-item:active { background: var(--surf-3); }
+  .pi-name { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .pi-sub { font-size: 11.5px; color: var(--text-3); margin-top: 1px; }
 
-  /* ── Full-Screen Gesture Lightbox ─────────────────────── */
+  /* ── Gesture Lightbox Viewer ──────────────────────────── */
   .lightbox {
     position: fixed; inset: 0; z-index: 90;
     display: flex; flex-direction: column;
-    pointer-events: none; opacity: 0;
-    transition: opacity 220ms var(--ease-decel);
+    pointer-events: none; opacity: 0; transition: opacity 200ms var(--ease-decel);
   }
   .lightbox.open { pointer-events: auto; opacity: 1; }
-  .lb-bg { position: absolute; inset: 0; background: #0B0C0D; transition: opacity 180ms ease; }
+  .lb-bg { position: absolute; inset: 0; background: #090A0B; transition: opacity 160ms ease; }
   .lb-stage {
     position: relative; flex: 1; width: 100%; height: 100%;
     overflow: hidden; touch-action: none;
     display: flex; align-items: center; justify-content: center; z-index: 1;
   }
-  .lb-img-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
-  .lb-img-wrap.anim { transition: transform 260ms var(--ease-decel); }
+  .lb-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .lb-wrap.anim { transition: transform 240ms var(--ease-decel); }
   .lb-img { max-width: 100%; max-height: 100%; object-fit: contain; display: block; pointer-events: none; }
 
   .lb-top {
-    position: absolute; left: 0; right: 0; top: 0; height: 58px; padding: 0 14px;
-    background: rgba(19, 19, 20, 0.88); border-bottom: 1px solid var(--outline);
+    position: absolute; left: 0; right: 0; top: 0; height: 56px; padding: 0 12px;
+    background: rgba(19,19,20,0.88); border-bottom: 1px solid var(--outline);
     display: flex; align-items: center; justify-content: space-between; z-index: 5;
-    transition: transform 220ms var(--ease-decel), opacity 180ms ease;
+    transition: transform 200ms var(--ease-decel), opacity 160ms ease;
   }
-  .lightbox.chrome-hidden .lb-top { transform: translate3d(0, -100%, 0); opacity: 0; pointer-events: none; }
-  .lb-counter { font-size: 14px; font-weight: 600; color: var(--text-1); }
-  .lb-zoom-pill {
-    display: none; margin-left: 8px; padding: 3px 9px; border-radius: 999px;
+  .lightbox.chrome-hidden .lb-top { transform: translate3d(0,-100%,0); opacity: 0; pointer-events: none; }
+  .lb-zoom {
+    display: none; margin-left: 8px; padding: 2px 8px; border-radius: 999px;
     background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 700;
   }
-  .lb-zoom-pill.show { display: inline-block; }
+  .lb-zoom.show { display: inline-block; }
 
-  .lb-bottom {
-    position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px 16px;
-    background: rgba(19, 19, 20, 0.92); border-top: 1px solid var(--outline); z-index: 5;
-    transition: transform 220ms var(--ease-decel), opacity 180ms ease;
+  .lb-bot {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 12px 16px;
+    background: rgba(19,19,20,0.92); border-top: 1px solid var(--outline); z-index: 5;
+    transition: transform 200ms var(--ease-decel), opacity 160ms ease;
   }
-  .lightbox.chrome-hidden .lb-bottom { transform: translate3d(0, 100%, 0); opacity: 0; pointer-events: none; }
-  .lb-caption { font-size: 12.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 11px; padding: 0 4px; }
-  .lb-actions { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; }
+  .lightbox.chrome-hidden .lb-bot { transform: translate3d(0,100%,0); opacity: 0; pointer-events: none; }
+  .lb-cap { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; padding: 0 4px; }
+  .lb-acts { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .lb-act {
-    position: relative; overflow: hidden; height: 48px; border-radius: 14px;
-    background: var(--surf-1); border: 1px solid var(--outline); color: var(--text-1);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
-    font-size: 10.5px; font-weight: 600; cursor: pointer;
-    transition: transform 130ms var(--ease-std), background-color 130ms ease;
+    height: 46px; border-radius: 12px; border: 1px solid var(--outline); background: var(--surf);
+    color: var(--text); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; font-size: 10.5px; font-weight: 600; cursor: pointer;
   }
-  .lb-act:active { transform: scale(0.93); background: var(--surf-2); }
+  .lb-act:active { background: var(--surf-2); }
   .lb-act.danger { color: var(--err); }
 
-  .meta-kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .meta-kv { padding: 10px 12px; border-radius: 14px; background: var(--surf-2); }
-  .meta-k { font-size: 10px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.05em; }
-  .meta-v { font-size: 12.5px; font-weight: 600; color: var(--text-1); margin-top: 2px; word-break: break-all; }
-  .meta-prompt-box { padding: 12px 14px; border-radius: 16px; background: var(--surf-2); font-size: 13.5px; color: var(--text-1); line-height: 1.5; user-select: text; }
+  .meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .meta-cell { padding: 9px 11px; border-radius: 12px; background: var(--surf-2); }
+  .meta-k { font-size: 10px; color: var(--text-3); text-transform: uppercase; font-weight: 600; }
+  .meta-v { font-size: 12.5px; color: var(--text); font-weight: 600; margin-top: 2px; word-break: break-all; }
+  .meta-p { padding: 11px 13px; border-radius: 14px; background: var(--surf-2); font-size: 13px; line-height: 1.48; user-select: text; }
 
-  /* Toast */
   .toast {
-    position: fixed; left: 50%; bottom: 84px;
-    transform: translate3d(-50%, 14px, 0);
-    padding: 9px 16px; border-radius: 999px;
-    background: var(--text-1); color: var(--bg);
+    position: fixed; left: 50%; bottom: 92px;
+    transform: translate3d(-50%, 12px, 0);
+    padding: 8px 15px; border-radius: 999px;
+    background: var(--text); color: var(--bg);
     font-size: 12.5px; font-weight: 600; z-index: 120;
     opacity: 0; pointer-events: none;
-    transition: opacity 160ms ease, transform 220ms var(--ease-spring);
+    transition: opacity 150ms ease, transform 200ms var(--ease-decel);
     white-space: nowrap;
   }
   .toast.show { opacity: 1; transform: translate3d(-50%, 0, 0); }
 </style>
 </head>
 <body>
-<div class="app" id="appRoot">
-  <!-- Ambient Flowing AI Waves (display:none when idle -> 0% battery/GPU!) -->
-  <div class="gen-ambient" aria-hidden="true">
-    <div class="gen-wave w1"></div>
-    <div class="gen-wave w2"></div>
-  </div>
-
-  <!-- CH Play Style Clean Top App Bar -->
+<div class="app">
+  <!-- Minimal Header: Logo + Model Switcher + Temp + Gallery -->
   <header class="topbar">
-    <div class="brand">
-      <svg class="brand-logo" viewBox="0 0 108 108" fill="none" aria-label="Qwen Studio">
+    <div class="top-left">
+      <svg class="logo" viewBox="0 0 108 108" fill="none" aria-label="Qwen 2.1">
         <defs>
-          <linearGradient id="qAiGrad" x1="56" y1="56" x2="82" y2="82" gradientUnits="userSpaceOnUse">
+          <linearGradient id="qg" x1="56" y1="56" x2="82" y2="82" gradientUnits="userSpaceOnUse">
             <stop offset="0%" stop-color="#4285F4"/>
-            <stop offset="52%" stop-color="#A78BFA"/>
+            <stop offset="55%" stop-color="#A78BFA"/>
             <stop offset="100%" stop-color="#F472B6"/>
           </linearGradient>
         </defs>
         <rect width="108" height="108" rx="24" fill="#1E1F20"/>
-        <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60"
-              stroke="#E3E3E3" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60" stroke="#E3E3E3" stroke-width="5.5" stroke-linecap="round"/>
         <rect x="38" y="38" width="14" height="14" rx="3" fill="#E3E3E3"/>
         <rect x="56" y="38" width="14" height="14" rx="3" fill="#8E918F"/>
         <rect x="38" y="56" width="14" height="14" rx="3" fill="#8E918F"/>
-        <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#qAiGrad)"/>
+        <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#qg)"/>
       </svg>
-      <span class="brand-title">Qwen Studio</span>
+      <button class="model-trigger" id="btnModel">
+        <span id="modelLabel">INT4 Siêu Tốc · Mát</span>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
     </div>
 
     <div class="top-right">
-      <div class="telem-pill mono" id="telemPill">
-        <span class="dot" id="telemDot"></span>
-        <span id="telemText">--° · --G</span>
-      </div>
-      <button class="icon-pill" id="islandBtn" title="Dynamic Island / Live Alerts" aria-label="Live Alerts">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <rect x="3" y="8" width="18" height="8" rx="4"/>
-          <circle cx="8.5" cy="12" r="1.5" fill="currentColor" stroke="none"/>
-          <path d="M13 12h4.5"/>
-        </svg>
+      <div class="temp-tag mono" id="tempTag"><span class="dot" id="tempDot"></span><span id="tempVal">--°</span></div>
+      <button class="gal-trigger" id="btnOpenGal">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        <span>Ảnh</span>
+        <span class="gal-count-pill mono" id="galBadge">0</span>
       </button>
     </div>
   </header>
 
-  <main class="views">
-    <!-- ══ TAB 1: STUDIO ══ -->
-    <section class="view active" id="viewStudio">
-      <div class="studio-layout">
-        <div class="studio-scroll">
-          <div class="banner primary" id="storageBanner" style="display:none">
-            <div class="banner-copy">
-              <div class="banner-title">Cần quyền bộ nhớ</div>
-              <div class="banner-sub">Để nạp mô hình /sdcard/Qwen21_NPU và lưu ảnh.</div>
-            </div>
-            <button class="pill-btn primary" id="btnGrantStorage">Cấp quyền</button>
-          </div>
+  <!-- Main Open Canvas -->
+  <main class="canvas">
+    <div class="banner" id="storageBanner">
+      <span>Cần cấp quyền bộ nhớ để đọc model & lưu ảnh.</span>
+      <button class="sm-btn primary" id="btnGrantStorage">Cấp quyền</button>
+    </div>
 
-          <div class="banner" id="islandBanner" style="display:none">
-            <div class="banner-copy">
-              <div class="banner-title">Bật Dynamic Island (Live Alerts)</div>
-              <div class="banner-sub">Theo dõi tiến trình ngay trên đảo động Find X8.</div>
-            </div>
-            <button class="pill-btn tonal" id="btnEnableIsland">Bật</button>
-            <button class="pill-btn ghost" id="btnDismissIsland" aria-label="Đóng">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-          </div>
+    <div class="banner" id="islandBanner">
+      <span>Bật Live Alerts để xem tiến trình trên Dynamic Island.</span>
+      <div style="display:flex;gap:6px">
+        <button class="sm-btn primary" id="btnIsland">Bật</button>
+        <button class="sm-btn" id="btnDismissIsland">Ẩn</button>
+      </div>
+    </div>
 
-          <div class="err-card" id="errCard">
-            <div class="err-head">
-              <span class="err-title" id="errTitle">Lỗi tạo ảnh</span>
-              <div style="display:flex;gap:6px">
-                <button class="pill-btn" id="btnCopyErr">Sao chép</button>
-                <button class="pill-btn" id="btnCloseErr">Đóng</button>
-              </div>
-            </div>
-            <pre class="err-log mono" id="errLog"></pre>
-          </div>
-
-          <!-- Editorial Stage / Live AI Preview -->
-          <div class="stage-shell" id="stageShell">
-            <div class="stage-rim-clip"><div class="stage-rim-spin"></div></div>
-            <div class="stage-card">
-              <div class="stage-viewport" id="stageViewport">
-                <!-- Idle Empty Viewfinder -->
-                <div class="stage-empty" id="stageEmpty">
-                  <svg width="52" height="52" viewBox="0 0 108 108" fill="none">
-                    <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60"
-                          stroke="#52555A" stroke-width="5.5" stroke-linecap="round"/>
-                    <rect x="38" y="38" width="14" height="14" rx="3" fill="#3E4044"/>
-                    <rect x="56" y="38" width="14" height="14" rx="3" fill="#2E3033"/>
-                    <rect x="38" y="56" width="14" height="14" rx="3" fill="#2E3033"/>
-                    <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="#A8C7FA"/>
-                  </svg>
-                  <div class="empty-title">Sẵn sàng trên MediaTek NPU 890</div>
-                  <div class="empty-sub">Nhập mô tả bên dưới hoặc chọn preset trong mục Khám phá</div>
-                </div>
-
-                <!-- Dual-Buffer Cross-Fade Stage Images -->
-                <img class="stage-img" id="stageImgA" alt="Stage A">
-                <img class="stage-img" id="stageImgB" alt="Stage B">
-
-                <!-- Play-Store Scrim Overlay on Latest Finished Artwork -->
-                <div class="artwork-scrim" id="artworkScrim">
-                  <div class="scrim-meta">
-                    <div class="scrim-title" id="resPrompt">--</div>
-                    <div class="scrim-sub mono" id="resSpecs">--</div>
-                  </div>
-                  <div class="scrim-actions">
-                    <button class="scrim-btn" id="btnResShare" title="Chia sẻ">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
-                    </button>
-                    <button class="scrim-btn" id="btnResReuse" title="Dùng lại">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-                    </button>
-                    <button class="scrim-btn" id="btnResEdit" title="Sửa ảnh">
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-                    </button>
-                  </div>
-                </div>
-
-                <!-- Pre-Step-1 Flowing AI Gradient Canvas (mounted ONLY while generating!) -->
-                <div class="draft-placeholder" id="draftPlaceholder">
-                  <div class="ai-mesh-blob b1"></div>
-                  <div class="ai-mesh-blob b2"></div>
-                  <div class="ai-mesh-blob b3"></div>
-                  <div class="ai-wave-core">
-                    <svg width="30" height="30" viewBox="0 0 108 108" fill="none">
-                      <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60" stroke="#E3E3E3" stroke-width="6" stroke-linecap="round"/>
-                      <rect x="38" y="38" width="14" height="14" rx="3" fill="#E3E3E3"/>
-                      <rect x="56" y="38" width="14" height="14" rx="3" fill="#C4C7C5"/>
-                      <rect x="38" y="56" width="14" height="14" rx="3" fill="#C4C7C5"/>
-                      <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="#A8C7FA"/>
-                    </svg>
-                  </div>
-                  <div class="draft-wait-title" id="draftWaitTitle">Đang phân tích ngữ cảnh...</div>
-                  <div class="draft-wait-sub mono" id="draftWaitSub">Ảnh draft sẽ xuất hiện ngay sau Step 1</div>
-                </div>
-
-                <!-- Top Stage HUD Pills -->
-                <div class="stage-hud" id="stageHud">
-                  <div class="hud-pill mono ai" id="hudLeft">DRAFT · STEP 1/4</div>
-                  <div class="hud-pill mono" id="hudRight">ETA --</div>
-                </div>
-              </div>
-
-              <!-- Per-Step Draft Filmstrip -->
-              <div class="filmstrip" id="filmstrip">
-                <span class="film-label mono">STEPS</span>
-                <div id="filmItems" style="display:flex;gap:7px"></div>
-                <button class="film-live-btn pinned mono" id="btnFilmLive">LIVE</button>
-              </div>
-
-              <!-- Active Generation Telemetry Footer -->
-              <div class="gen-footer" id="genFooter">
-                <div class="gen-head">
-                  <span class="gen-phase" id="genPhaseLabel">Khởi tạo NPU 890...</span>
-                  <span class="gen-pct mono" id="genPct">0%</span>
-                </div>
-                <div class="seg-rail" aria-hidden="true">
-                  <div class="seg-track s-llm"><div class="seg-fill" id="segLlm"></div></div>
-                  <div class="seg-track s-dit"><div class="seg-fill" id="segDit"></div></div>
-                  <div class="seg-track s-vae"><div class="seg-fill" id="segVae"></div></div>
-                </div>
-                <div class="gen-metrics mono">
-                  <div class="metric-box">
-                    <div class="metric-k">Tiến độ</div>
-                    <div class="metric-v" id="mLayer">L0/32</div>
-                  </div>
-                  <div class="metric-box">
-                    <div class="metric-k">Tốc độ</div>
-                    <div class="metric-v" id="mSpeed">-- s/st</div>
-                  </div>
-                  <div class="metric-box">
-                    <div class="metric-k">Nhiệt · TG</div>
-                    <div class="metric-v" id="mTime">0s</div>
-                  </div>
-                </div>
-                <div class="gen-foot-row">
-                  <div class="bg-note">
-                    <span class="bg-dot"></span>
-                    <span>Chạy nền · Live Alerts trên Dynamic Island</span>
-                  </div>
-                  <button class="pill-btn" id="btnCancel">Huỷ</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- CH Play Style Quick Preset Shelf on Studio -->
-          <div id="studioShelf">
-            <div class="shelf-head">
-              <span class="shelf-title">Gợi ý nhanh</span>
-              <button class="shelf-more" id="btnGoExplore">
-                <span>Tất cả preset</span>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 18l6-6-6-6"/></svg>
-              </button>
-            </div>
-            <div class="quick-rail" id="quickPresetRail"></div>
-          </div>
+    <div class="err-box" id="errBox">
+      <div class="err-head">
+        <span id="errTitle">Lỗi tạo ảnh</span>
+        <div style="display:flex;gap:6px">
+          <button class="sm-btn" id="btnCopyErr">Copy</button>
+          <button class="sm-btn" id="btnCloseErr">Đóng</button>
         </div>
+      </div>
+      <pre class="err-pre mono" id="errPre"></pre>
+    </div>
 
-        <!-- Always-Reachable Docked Google Play / Gemini Prompt Bar -->
-        <div class="dock-composer">
-          <div class="assist-row">
-            <button class="assist-chip" id="chipMode">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
-              <span id="chipModeLabel">Chỉnh sửa ảnh</span>
-            </button>
-            <button class="assist-chip" id="btnOpenModel">
-              <span id="chipModelVal">Fast 4-Step</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
-            </button>
-            <button class="assist-chip mono" id="btnOpenParams">
-              <span id="chipParamVal">512px · 4st · T1</span>
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
-            </button>
-          </div>
+    <!-- Clean Empty State -->
+    <div class="empty-state" id="emptyState">
+      <svg width="46" height="46" viewBox="0 0 108 108" fill="none">
+        <path d="M60 79H36A7 7 0 0 1 29 72V36A7 7 0 0 1 36 29H72A7 7 0 0 1 79 36V60" stroke="#4D5055" stroke-width="5.5" stroke-linecap="round"/>
+        <rect x="38" y="38" width="14" height="14" rx="3" fill="#3B3D42"/>
+        <rect x="56" y="38" width="14" height="14" rx="3" fill="#2A2C30"/>
+        <rect x="38" y="56" width="14" height="14" rx="3" fill="#2A2C30"/>
+        <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="#A8C7FA"/>
+      </svg>
+      <div class="empty-title">Qwen 2.1 Omni · NPU 890</div>
+      <div class="empty-sub">Nhập mô tả hoặc chạm nút ảnh bên dưới để tạo / chỉnh sửa trực tiếp trên máy</div>
+      <div class="starter-row" id="starterRow"></div>
+    </div>
 
-          <div class="ref-mini" id="refBar">
-            <div class="ref-mini-img" id="refThumb">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+    <!-- Clean Artwork / Live Draft Stage -->
+    <div class="stage-wrap" id="stageWrap">
+      <div class="stage-frame" id="stageFrame">
+        <div class="rim-clip"><div class="rim-spin"></div></div>
+        <div class="stage-inner">
+          <div class="stage-box" id="stageBox">
+            <img class="stage-img" id="imgA" alt="">
+            <img class="stage-img" id="imgB" alt="">
+            <div class="wait-layer" id="waitLayer">
+              <div class="wait-wave"></div>
+              <div class="wait-title" id="waitTitle">Đang xử lý prompt...</div>
+              <div class="wait-sub mono" id="waitSub">Ảnh nháp sẽ hiện ngay sau Step 1</div>
             </div>
-            <div class="ref-mini-txt" id="refName">Chọn ảnh gốc để chỉnh sửa</div>
-            <button class="pill-btn tonal" id="btnPickRef" style="height:30px;padding:0 12px;font-size:12px">Chọn</button>
-            <button class="pill-btn ghost" id="btnClearRef" style="display:none;width:30px;height:30px" aria-label="Xoá">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
+            <span class="draft-badge mono" id="draftBadge">STEP 1/4</span>
           </div>
 
-          <div class="prompt-capsule">
-            <textarea class="prompt-input" id="promptInput" rows="1" placeholder="Mô tả ảnh bạn muốn tạo..."></textarea>
-            <button class="prompt-x" id="btnClearPrompt" aria-label="Xoá">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 6L6 18M6 6l12 12"/></svg>
-            </button>
-            <button class="gen-fab" id="btnGenerate">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M12 2C12.4 7.2 16.8 11.6 22 12C16.8 12.4 12.4 16.8 12 22C11.6 16.8 7.2 12.4 2 12C7.2 11.6 11.6 7.2 12 2Z"/>
-              </svg>
-              <span id="ctaLabel">Tạo</span>
-              <span class="gen-fab-eta mono" id="ctaEta">44s</span>
-            </button>
+          <div class="filmstrip" id="filmstrip">
+            <div id="filmItems" style="display:flex;gap:6px"></div>
+            <button class="film-live on mono" id="btnLive">LIVE</button>
+          </div>
+
+          <div class="gen-bar" id="genBar">
+            <div class="gen-top">
+              <span class="gen-label" id="genLabel">Đang khởi tạo...</span>
+              <span class="gen-pct mono" id="genPct">0%</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" id="progFill"></div></div>
+            <div class="gen-bot mono">
+              <span id="genSub">Chạy nền · Dynamic Island</span>
+              <button class="sm-btn danger" id="btnCancel">Huỷ</button>
+            </div>
           </div>
         </div>
       </div>
-    </section>
 
-    <!-- ══ TAB 2: KHÁM PHÁ PRESETS (CH PLAY EDITORIAL STORE) ══ -->
-    <section class="view" id="viewExplore">
-      <div class="scroll-view">
-        <div class="sec-pad">
-          <h1 class="play-h1">Khám phá Preset</h1>
-          <div class="play-sub">Tối ưu sẵn prompt, tỷ lệ & tốc độ cho Dimensity 9400 NPU 890</div>
-        </div>
-
-        <!-- Peeking Featured Editorial Carousel -->
-        <div class="featured-rail" id="featuredRail"></div>
-
-        <!-- Category Filter Chips -->
-        <div class="cat-rail" id="catRail">
-          <button class="cat-chip active" data-cat="all">Tất cả</button>
-          <button class="cat-chip" data-cat="photo">Ảnh thật</button>
-          <button class="cat-chip" data-cat="portrait">Chân dung</button>
-          <button class="cat-chip" data-cat="anime">Anime & Nghệ thuật</button>
-          <button class="cat-chip" data-cat="design">Thiết kế</button>
-          <button class="cat-chip" data-cat="fast">Nhanh 4-step</button>
-        </div>
-
-        <div class="sec-pad" style="margin-bottom:6px">
-          <div class="shelf-title">Bộ sưu tập đề xuất</div>
-        </div>
-
-        <!-- CH Play Top-Charts List -->
-        <div class="chart-list" id="chartList"></div>
-      </div>
-    </section>
-
-    <!-- ══ TAB 3: THƯ VIỆN (GALLERY) ══ -->
-    <section class="view" id="viewGallery">
-      <div class="scroll-view">
-        <div class="gal-head">
-          <div>
-            <h1 class="play-h1">Thư viện</h1>
-            <div class="play-sub mono" id="galCount">0 ảnh đã lưu</div>
-          </div>
-          <button class="pill-btn" id="btnRefreshGal">Làm mới</button>
-        </div>
-
-        <div class="cat-rail" id="galFilters">
-          <button class="cat-chip active" data-filter="all">Tất cả</button>
-          <button class="cat-chip" data-filter="1k">1K HD</button>
-          <button class="cat-chip" data-filter="512">512px</button>
-          <button class="cat-chip" data-filter="wide">Khổ rộng / Dọc</button>
-        </div>
-
-        <div class="gal-grid" id="galGrid"></div>
-        <div class="gal-empty" id="galEmpty" style="display:none">
-          <svg width="42" height="42" viewBox="0 0 24 24" fill="none" stroke="#444746" stroke-width="1.6"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-          <div class="gal-empty-title">Chưa có ảnh nào trong mục này</div>
+      <!-- Simple Single-Row Actions Below Finished Image -->
+      <div class="img-actions-row" id="imgActions">
+        <span class="img-meta-line mono" id="imgMeta">--</span>
+        <div class="img-btns">
+          <button class="sm-btn" id="btnShare">Chia sẻ</button>
+          <button class="sm-btn" id="btnAttachCur">Sửa ảnh này</button>
+          <button class="sm-btn" id="btnReuse">Dùng lại</button>
         </div>
       </div>
-    </section>
+    </div>
   </main>
 
-  <!-- Authentic CH Play 3-Tab Bottom Navigation Bar -->
-  <nav class="bottom-nav">
-    <button class="nav-item active" id="navStudio">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+  <!-- Unified Gemini/ChatGPT Style Bottom Input Bar -->
+  <footer class="dock">
+    <!-- Inline Attached Image Chip -->
+    <div class="attach-chip" id="attachChip">
+      <img class="attach-thumb" id="attachThumb" alt="">
+      <div class="attach-copy">
+        <div class="attach-title" id="attachName">Ảnh đính kèm</div>
+        <div class="attach-sub">Qwen 2.1 sẽ hiểu & chỉnh sửa theo ảnh này</div>
       </div>
-      <span>Studio</span>
-    </button>
-    <button class="nav-item" id="navExplore">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
-      </div>
-      <span>Khám phá</span>
-    </button>
-    <button class="nav-item" id="navGallery">
-      <div class="nav-pill">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
-        <span class="nav-badge mono" id="navGalCount">0</span>
-      </div>
-      <span>Thư viện</span>
-    </button>
-  </nav>
+      <button class="attach-rm" id="btnRmAttach" aria-label="Bỏ ảnh">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M18 6L6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="quick-tools">
+      <button class="tool-pill mono" id="btnSize">
+        <span id="sizeLabel">512px · 3 bước</span>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <button class="tool-pill" id="btnPresets">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+        <span>Mẫu sẵn</span>
+      </button>
+    </div>
+
+    <div class="input-pill">
+      <button class="attach-btn" id="btnAttach" title="Đính kèm ảnh để Qwen 2.1 hiểu / chỉnh sửa" aria-label="Đính kèm ảnh">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="3" width="18" height="18" rx="3"/>
+          <circle cx="8.5" cy="8.5" r="1.5"/>
+          <path d="M21 15l-5-5L5 21"/>
+        </svg>
+      </button>
+      <textarea class="prompt-ta" id="promptIn" rows="1" placeholder="Mô tả ảnh hoặc đính kèm ảnh để sửa..."></textarea>
+      <button class="send-btn" id="btnGo">Tạo</button>
+    </div>
+  </footer>
 </div>
 
-<!-- ══ MATERIAL 3 BOTTOM SHEETS ══ -->
-<div class="sheet-backdrop" id="sheetBackdrop"></div>
+<!-- ══ SIMPLE GALLERY OVERLAY ══ -->
+<div class="gal-overlay" id="galOverlay">
+  <div class="gal-top">
+    <div class="gal-top-left">
+      <button class="icon-btn" id="btnCloseGal" aria-label="Quay lại">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <span class="gal-title">Thư viện ảnh</span>
+    </div>
+    <button class="sm-btn" id="btnRefreshGal">Làm mới</button>
+  </div>
+  <div class="gal-body">
+    <div class="gal-filters" id="galFilters">
+      <button class="f-chip active" data-f="all">Tất cả</button>
+      <button class="f-chip" data-f="1k">1K HD</button>
+      <button class="f-chip" data-f="512">512px</button>
+    </div>
+    <div class="gal-grid" id="galGrid"></div>
+    <div id="galEmpty" style="display:none;text-align:center;padding:60px 20px;color:var(--text-3)">Chưa có ảnh nào</div>
+  </div>
+</div>
 
+<!-- ══ BOTTOM SHEETS ══ -->
+<div class="backdrop" id="backdrop"></div>
+
+<!-- 1. Multi-Model Picker Sheet -->
 <div class="sheet" id="sheetModel">
-  <div class="sheet-handle"></div>
-  <div class="sheet-title">
-    <span>Mô hình NPU 890</span>
-    <span class="mono" style="font-size:11.5px;color:var(--text-3)">4× MDLA INT8</span>
+  <div class="handle"></div>
+  <div class="sheet-head">
+    <span>Chọn phiên bản mô hình</span>
+    <span class="mono" style="font-size:11px;color:var(--text-3)">NPU 890</span>
   </div>
   <div id="modelList"></div>
 </div>
 
-<div class="sheet" id="sheetParams">
-  <div class="sheet-handle"></div>
-  <div class="sheet-title">
-    <span>Khung hình & Tinh chỉnh</span>
-    <button class="pill-btn primary" id="btnCloseParams">Xong</button>
+<!-- 2. Size / Steps / Speed Sheet -->
+<div class="sheet" id="sheetSize">
+  <div class="handle"></div>
+  <div class="sheet-head">
+    <span>Khung hình & Tốc độ</span>
+    <button class="sm-btn primary" id="btnDoneSize">Xong</button>
+  </div>
+  <div class="sec-lbl">Kích thước ảnh</div>
+  <div class="grid-2" id="resGrid">
+    <button class="choice mono" data-w="512" data-h="512">1:1 · 512px (Nhanh)</button>
+    <button class="choice mono" data-w="512" data-h="768">2:3 · 512×768</button>
+    <button class="choice mono" data-w="768" data-h="512">3:2 · 768×512</button>
+    <button class="choice mono" data-w="768" data-h="1024">3:4 · 768×1024</button>
+    <button class="choice mono" data-w="1024" data-h="768">4:3 · 1024×768</button>
+    <button class="choice mono" data-w="1024" data-h="1024">1:1 · 1024px (1K)</button>
   </div>
 
-  <div class="sec-label">Độ phân giải & Tỷ lệ</div>
-  <div class="pill-grid cols-2" id="resGrid">
-    <button class="sel-pill mono" data-w="512" data-h="512">1:1 · 512px (Nhanh)</button>
-    <button class="sel-pill mono" data-w="512" data-h="768">2:3 · 512×768</button>
-    <button class="sel-pill mono" data-w="768" data-h="512">3:2 · 768×512</button>
-    <button class="sel-pill mono" data-w="768" data-h="1024">3:4 · 768×1024</button>
-    <button class="sel-pill mono" data-w="1024" data-h="768">4:3 · 1024×768</button>
-    <button class="sel-pill mono" data-w="1024" data-h="1024">1:1 · 1024px (1K)</button>
-  </div>
-
-  <div class="sec-label">Số bước khử nhiễu (Steps)</div>
-  <div class="range-row">
+  <div class="sec-lbl">Số bước (Steps)</div>
+  <div class="range-box">
     <input type="range" id="stepsRange" min="3" max="35" step="1" value="4">
     <span class="range-val mono" id="stepsVal">4 st</span>
   </div>
 
-  <div class="sec-label">Tăng tốc TaylorSeer</div>
-  <div class="pill-grid" id="taylorGrid">
-    <button class="sel-pill" data-t="0">Chuẩn (T0)</button>
-    <button class="sel-pill active" data-t="1">Cân bằng (T1)</button>
-    <button class="sel-pill" data-t="2">Siêu tốc (T2)</button>
+  <div class="sec-lbl">Tăng tốc TaylorSeer</div>
+  <div class="grid-3" id="taylorGrid">
+    <button class="choice" data-t="0">Chuẩn</button>
+    <button class="choice active" data-t="1">Cân bằng</button>
+    <button class="choice" data-t="2">Siêu tốc</button>
   </div>
 
-  <div class="sec-label">Seed (để trống để ngẫu nhiên)</div>
-  <div class="field-row">
-    <input class="text-input mono" id="seedInput" type="number" inputmode="numeric" placeholder="Ngẫu nhiên (-1)">
-    <button class="pill-btn" id="btnRandSeed">Ngẫu nhiên</button>
-  </div>
-
-  <div class="sec-label">Tùy chọn nâng cao</div>
-  <div class="toggle-row" id="togOptimize">
-    <div>
-      <div class="toggle-title">Tối ưu chi tiết prompt</div>
-      <div class="toggle-sub">Bổ sung ánh sáng tự nhiên & kết cấu sắc nét</div>
-    </div>
-    <div class="m3-switch" id="swOptimize"></div>
-  </div>
-  <div class="toggle-row" id="togCascade">
-    <div>
-      <div class="toggle-title">Cascade 512→1024 (nhanh hơn)</div>
-      <div class="toggle-sub">Tắt để giữ chất lượng Native 1K sắc nét nhất</div>
-    </div>
-    <div class="m3-switch" id="swCascade"></div>
+  <div class="sec-lbl">Seed (để trống để ngẫu nhiên)</div>
+  <div class="seed-row">
+    <input class="seed-in mono" id="seedIn" type="number" inputmode="numeric" placeholder="Ngẫu nhiên">
+    <button class="sm-btn" id="btnRandSeed">Ngẫu nhiên</button>
   </div>
 </div>
 
+<!-- 3. Simple Presets Sheet -->
+<div class="sheet" id="sheetPresets">
+  <div class="handle"></div>
+  <div class="sheet-head"><span>Mẫu tạo ảnh nhanh</span></div>
+  <div id="presetList"></div>
+</div>
+
+<!-- 4. Photo Info Sheet -->
 <div class="sheet" id="sheetInfo">
-  <div class="sheet-handle"></div>
-  <div class="sheet-title">
+  <div class="handle"></div>
+  <div class="sheet-head">
     <span>Thông tin ảnh</span>
-    <button class="pill-btn primary" id="btnCopyMetaPrompt">Sao chép</button>
+    <button class="sm-btn primary" id="btnCopyMeta">Copy prompt</button>
   </div>
-  <div class="meta-prompt-box" id="infoPrompt">--</div>
-  <div class="meta-kv-grid mono" id="infoGrid"></div>
+  <div class="meta-p" id="infoPrompt">--</div>
+  <div class="meta-grid mono" id="infoGrid"></div>
 </div>
 
-<!-- ══ FULL-SCREEN GESTURE LIGHTBOX VIEWER ══ -->
+<!-- ══ FULL-SCREEN GESTURE LIGHTBOX ══ -->
 <div class="lightbox" id="lightbox">
   <div class="lb-bg" id="lbBg"></div>
-
   <div class="lb-top">
-    <div style="display:flex;align-items:center;gap:10px">
-      <button class="icon-pill" id="lbClose" aria-label="Đóng">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
+    <div style="display:flex;align-items:center;gap:8px">
+      <button class="icon-btn" id="lbClose" aria-label="Đóng">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button>
-      <span class="lb-counter mono" id="lbCounter">1 / 1</span>
-      <span class="lb-zoom-pill mono" id="lbZoomPill">1.0×</span>
+      <span class="mono" style="font-size:13.5px;font-weight:600" id="lbCounter">1 / 1</span>
+      <span class="lb-zoom mono" id="lbZoom">1.0×</span>
     </div>
-    <button class="icon-pill" id="lbInfo" aria-label="Thông tin">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+    <button class="icon-btn" id="lbInfo" aria-label="Thông tin">
+      <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
     </button>
   </div>
-
   <div class="lb-stage" id="lbStage">
-    <div class="lb-img-wrap" id="lbImgWrap">
-      <img class="lb-img" id="lbImg" alt="Full resolution preview">
-    </div>
+    <div class="lb-wrap" id="lbWrap"><img class="lb-img" id="lbImg" alt=""></div>
   </div>
-
-  <div class="lb-bottom">
-    <div class="lb-caption" id="lbCaption">--</div>
-    <div class="lb-actions">
+  <div class="lb-bot">
+    <div class="lb-cap" id="lbCap">--</div>
+    <div class="lb-acts">
       <button class="lb-act" id="lbShare">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.59 13.51l6.83 3.98M15.41 6.51l-6.82 3.98"/></svg>
         <span>Chia sẻ</span>
       </button>
-      <button class="lb-act" id="lbReuse">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
-        <span>Dùng lại</span>
-      </button>
-      <button class="lb-act" id="lbEdit">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+      <button class="lb-act" id="lbAttach">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         <span>Sửa ảnh</span>
       </button>
+      <button class="lb-act" id="lbReuse">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+        <span>Dùng lại</span>
+      </button>
       <button class="lb-act" id="lbCopy">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
         <span>Copy</span>
       </button>
-      <button class="lb-act danger" id="lbDelete">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
+      <button class="lb-act danger" id="lbDel">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>
         <span>Xoá</span>
       </button>
     </div>
@@ -1847,167 +1102,50 @@
 <script>
 (() => {
   'use strict';
-
   const Bridge = window.AndroidBridge || null;
   const $ = (id) => document.getElementById(id);
 
-  // ── 10 Curated Presets (CH Play Editorial Collection) ────
   const PRESETS = [
-    {
-      id: 'tokyo1k', featured: true, cat: 'photo', badge: 'NỔI BẬT · 1K HD',
-      name: 'Tokyo Đêm Mưa',
-      desc: 'Phố đêm neon phản chiếu trên mặt đường ướt, màu phim 35mm sắc nét',
-      meta: '1024×1024 · 8 bước · ~4m40', shortMeta: '1K · 8st',
-      grad: 'linear-gradient(135deg,#1D4ED8 0%,#6D28D9 55%,#BE185D 100%)',
-      icon: '<path d="M12 3v18M4 9l8-6 8 6M6 19h12"/>',
-      modelId: 'ultra8', width: 1024, height: 1024, steps: 8, taylorMode: 1,
-      prompt: 'A cinematic street photo of a young woman holding a clear umbrella in a neon-lit rain-soaked Tokyo alley at night, vibrant bokeh reflections on wet asphalt, shallow depth of field, 35mm film photography, natural skin texture, sharp focus'
-    },
-    {
-      id: 'leica', featured: true, cat: 'portrait', badge: 'CHÂN DUNG · NHANH',
-      name: 'Chân dung Leica 35mm',
-      desc: 'Ánh nắng giờ vàng tự nhiên, chi tiết da chân thực, xóa phông f/1.4',
-      meta: '512×768 · 4 bước · ~65s', shortMeta: '2:3 · 4st',
-      grad: 'linear-gradient(135deg,#B45309 0%,#DB2777 65%,#7E22CE 100%)',
-      icon: '<circle cx="12" cy="10" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/>',
-      modelId: 'turbo4', width: 512, height: 768, steps: 4, taylorMode: 1,
-      prompt: 'Editorial golden hour portrait of an East Asian woman near a cafe window, soft warm sunlight catching hair strands, authentic skin pores, Leica M11 50mm f/1.4 Summilux bokeh, subtle Kodak Portra 400 tones, photorealistic'
-    },
-    {
-      id: 'ghibli', featured: true, cat: 'anime', badge: 'ANIME · NHANH',
-      name: 'Anime Ghibli Mùa Hè',
-      desc: 'Ga tàu ven biển nắng hạ, mây tích trắng rực rỡ phong cách màu nước',
-      meta: '768×512 · 4 bước · ~65s', shortMeta: '3:2 · 4st',
-      grad: 'linear-gradient(135deg,#047857 0%,#0284C7 65%,#4338CA 100%)',
-      icon: '<path d="M3 17l5-6 4 4 4-6 5 8H3z"/>',
-      modelId: 'turbo4', width: 768, height: 512, steps: 4, taylorMode: 1,
-      prompt: 'Hand-painted anime film still of a quiet Japanese seaside train station on a lush summer afternoon, towering luminous cumulus clouds over sparkling ocean, wind rustling green grass, Studio Ghibli watercolor gouache aesthetic, crisp details'
-    },
-    {
-      id: 'catfast', featured: true, cat: 'fast', badge: 'SIÊU NHANH · 4 STEP',
-      name: 'Mèo Nắng Sớm',
-      desc: 'Tạo cực nhanh ~42 giây, ánh sáng ấm áp, chi tiết lông mượt tự nhiên',
-      meta: '512×512 · 4 bước · ~42s', shortMeta: '512 · 4st',
-      grad: 'linear-gradient(135deg,#EA580C 0%,#E11D48 60%,#9333EA 100%)',
-      icon: '<path d="M6 10l-1-5 4 2h6l4-2-1 5a6 6 0 0 1-12 0z"/>',
-      modelId: 'turbo4', width: 512, height: 512, steps: 4, taylorMode: 1,
-      prompt: 'A fluffy orange tabby cat resting peacefully on a warm sunlit oak windowsill, golden morning sunlight illuminating soft whiskers and fur, cozy blurred window curtains, photorealistic, sharp focus'
-    },
-    {
-      id: 'saigon', featured: false, cat: 'photo', badge: 'PHỐ THỊ · 4:3',
-      name: 'Sài Gòn Hoàng Hôn',
-      desc: 'Ánh chiều tà ấm áp trên góc phố cà phê cổ điển, lens 35mm điện ảnh',
-      meta: '1024×768 · 8 bước · ~3m50', shortMeta: '4:3 · 8st',
-      grad: 'linear-gradient(135deg,#C2410C,#D97706)',
-      icon: '<circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/>',
-      modelId: 'ultra8', width: 1024, height: 768, steps: 8, taylorMode: 1,
-      prompt: 'Warm golden sunset over a lively Saigon street corner cafe with vintage yellow French colonial balconies, motorbikes passing with subtle motion blur, warm atmospheric sunbeams through tropical trees, 35mm documentary photography, ultra detailed'
-    },
-    {
-      id: 'product', featured: false, cat: 'design', badge: 'STUDIO · 1K',
-      name: 'Sản phẩm Studio Sang Trọng',
-      desc: 'Ảnh thương mại tai nghe tối giản trên bệ đá bazan với ánh sáng viền',
-      meta: '1024×1024 · 8 bước · ~4m40', shortMeta: '1K · 8st',
-      grad: 'linear-gradient(135deg,#4338CA,#7C3AED)',
-      icon: '<rect x="4" y="6" width="16" height="12" rx="3"/><circle cx="12" cy="12" r="3"/>',
-      modelId: 'ultra8', width: 1024, height: 1024, steps: 8, taylorMode: 1,
-      prompt: 'Commercial luxury studio product photography of matte obsidian minimalist wireless headphones resting on a dark basalt stone pedestal, crisp sculptural rim lighting, soft micro-texture on brushed aluminum, ultra sharp 85mm macro'
-    },
-    {
-      id: 'arch', featured: false, cat: 'design', badge: 'KIẾN TRÚC · 3:4',
-      name: 'Kiến trúc Bê tông Tối giản',
-      desc: 'Không gian bê tông & gỗ tuyết tùng bên hồ sương mờ phong cách Nhật',
-      meta: '768×1024 · 8 bước · ~3m50', shortMeta: '3:4 · 8st',
-      grad: 'linear-gradient(135deg,#334155,#64748B)',
-      icon: '<path d="M4 20V8l8-4 8 4v12M9 20v-6h6v6"/>',
-      modelId: 'ultra8', width: 768, height: 1024, steps: 8, taylorMode: 1,
-      prompt: 'Minimalist Japanese architectural concrete and warm cedar pavilion beside a still misty mountain lake at dawn, clean geometric lines, soft diffused overcast light reflecting on calm water, Architectural Digest photography'
-    },
-    {
-      id: 'cyber', featured: false, cat: 'portrait', badge: 'NEON · 3:4',
-      name: 'Cyberpunk Chân dung Neon',
-      desc: 'Ánh sáng xanh lam & hồng neon phản chiếu sắc nét trong đêm tương lai',
-      meta: '768×1024 · 8 bước · ~3m50', shortMeta: '3:4 · 8st',
-      grad: 'linear-gradient(135deg,#0891B2,#9333EA)',
-      icon: '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
-      modelId: 'ultra8', width: 768, height: 1024, steps: 8, taylorMode: 1,
-      prompt: 'Cinematic close-up cyberpunk portrait under glowing cyan and magenta neon signage at night, rain droplets on dark techwear jacket, sharp realistic catchlights in eyes, anamorphic bokeh, 50mm f/1.2 photorealistic'
-    },
-    {
-      id: 'macro', featured: false, cat: 'fast', badge: 'NHANH · 4 STEP',
-      name: 'Macro Giọt Sương',
-      desc: 'Cận cảnh giọt sương trong suốt trên lá dương xỉ, bokeh nắng sớm',
-      meta: '512×512 · 4 bước · ~42s', shortMeta: '512 · 4st',
-      grad: 'linear-gradient(135deg,#15803D,#0891B2)',
-      icon: '<path d="M12 3c4 4 6 8 6 11a6 6 0 1 1-12 0c0-3 2-7 6-11z"/>',
-      modelId: 'turbo4', width: 512, height: 512, steps: 4, taylorMode: 1,
-      prompt: 'Ultra-sharp macro photograph of crystal-clear morning dewdrops clinging to emerald green fern fronds, soft golden backlight creating dreamy circular bokeh in the misty forest background, natural colors, 100mm macro lens'
-    },
-    {
-      id: 'ink', featured: false, cat: 'anime', badge: 'NGHỆ THUẬT · 3:4',
-      name: 'Thủy Mặc Hiện Đại',
-      desc: 'Tranh mực tàu núi mây kết hợp điểm nhấn vàng son tinh tế',
-      meta: '768×1024 · 8 bước · ~3m50', shortMeta: '3:4 · 8st',
-      grad: 'linear-gradient(135deg,#3F3F46,#B91C1C)',
-      icon: '<path d="M4 19c4-8 8-12 16-14-3 8-7 12-16 14z"/>',
-      modelId: 'ultra8', width: 768, height: 1024, steps: 8, taylorMode: 1,
-      prompt: 'Contemporary Chinese ink wash painting of misty karst mountain peaks emerging above drifting clouds, delicate pine silhouettes, subtle vermilion red sun seal accent on textured rice paper, museum fine art print'
-    }
+    { name: 'Mèo nắng sớm', sub: '512×512 · 4 bước · Siêu nhanh', w: 512, h: 512, st: 4, m: 'i4_turbo',
+      p: 'A fluffy orange tabby cat resting on a sunlit oak windowsill, warm morning rays, photorealistic, sharp focus' },
+    { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'i4_turbo',
+      p: 'Editorial golden hour portrait of a young East Asian woman near a cafe window, soft warm sunlight, natural skin texture, Leica 35mm f/1.4 bokeh, photorealistic' },
+    { name: 'Anime Ghibli mùa hè', sub: '768×512 · 4 bước · Màu nước trong trẻo', w: 768, h: 512, st: 4, m: 'i4_turbo',
+      p: 'Hand-painted anime film still of a quiet Japanese seaside train station in summer, towering cumulus clouds over sparkling ocean, Studio Ghibli aesthetic, crisp details' },
+    { name: 'Tokyo đêm mưa (1K)', sub: '1024×1024 · 8 bước · Chi tiết cao', w: 1024, h: 1024, st: 8, m: 'ultra8',
+      p: 'Cinematic street photo of a young woman holding a clear umbrella in a neon-lit rain-soaked Tokyo alley at night, vibrant wet asphalt reflections, 35mm film photography, sharp focus' },
+    { name: 'Sài Gòn hoàng hôn', sub: '768×512 · 4 bước · Phim 35mm ấm áp', w: 768, h: 512, st: 4, m: 'i4_turbo',
+      p: 'Warm golden sunset over a lively Saigon street corner cafe with vintage yellow colonial balconies, atmospheric sunbeams through tropical trees, 35mm documentary photography' },
+    { name: 'Sản phẩm Studio', sub: '512×512 · 4 bước · Ánh sáng viền', w: 512, h: 512, st: 4, m: 'i4_turbo',
+      p: 'Luxury commercial studio product photography of matte black wireless headphones on dark basalt stone, crisp rim lighting, ultra sharp 85mm macro' },
+    { name: 'Kiến trúc Nhật tối giản', sub: '512×768 · 4 bước · Bê tông & gỗ', w: 512, h: 768, st: 4, m: 'i4_turbo',
+      p: 'Minimalist Japanese architectural concrete and cedar pavilion beside a misty mountain lake at dawn, clean lines, soft overcast light reflecting on water' },
+    { name: 'Chỉnh sửa ảnh (đổi nền/ánh sáng)', sub: 'Đính kèm ảnh trước rồi dùng mẫu này', w: 512, h: 512, st: 4, m: 'i4_turbo',
+      p: 'Keep the exact subject and face, place them in golden hour sunset lighting at a cozy Parisian outdoor cafe, natural depth of field, photorealistic' }
   ];
 
-  const state = {
-    tab: 'studio',
-    mode: 'gen',
-    exploreCat: 'all',
-    galFilter: 'all',
-    telemetry: null,
+  const S = {
+    tel: null,
     gen: { status: 'idle', phase: 'idle', percent: 0 },
     gallery: [],
+    galFilter: 'all',
+    galOpen: false,
     islandDismissed: false,
-    modelId: 'turbo4',
-    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i8',
-    width: 512, height: 512, steps: 4, cfg: 1.0, shiftTerminal: 0.0,
-    taylorMode: 1, seed: '', optimizePrompt: false, cascade: false,
-    refImagePath: '', refImageUrl: '', refImageName: '',
-    stageActiveBuf: 'A', currentStageUrl: '',
-    filmPinnedLive: true, filmSelectedStep: null, lastPreviewCount: 0,
-    openSheet: null, lbOpen: false, lbList: [], lbIdx: 0, lbChromeHidden: false
+    modelId: 'i4_fast3',
+    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i4_turbo',
+    w: 512, h: 512, steps: 3, cfg: 1.0, shiftTerminal: 0.0, taylor: 2, seed: '',
+    refPath: '', refUrl: '', refName: '',
+    buf: 'A', curUrl: '', pinnedLive: true, selStep: null, lastPrevCnt: 0,
+    openSheet: null, lbOpen: false, lbList: [], lbIdx: 0, lbHide: false
   };
 
-  function haptic(kind) {
-    try { Bridge && Bridge.haptic && Bridge.haptic(kind || 'tick'); } catch (_) {}
+  const haptic = (k) => { try { Bridge && Bridge.haptic && Bridge.haptic(k || 'tick'); } catch (_) {} };
+  const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  let tTimer = null;
+  function toast(m) {
+    const el = $('toast'); el.textContent = m; el.classList.add('show');
+    clearTimeout(tTimer); tTimer = setTimeout(() => el.classList.remove('show'), 1800);
   }
-
-  function attachRipple(el, evt) {
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height) * 2;
-    const cx = evt && evt.clientX ? evt.clientX : (rect.left + rect.width / 2);
-    const cy = evt && evt.clientY ? evt.clientY : (rect.top + rect.height / 2);
-    const sp = document.createElement('span');
-    sp.className = 'm3-ripple';
-    sp.style.width = sp.style.height = size + 'px';
-    sp.style.left = (cx - rect.left - size / 2) + 'px';
-    sp.style.top = (cy - rect.top - size / 2) + 'px';
-    el.appendChild(sp);
-    requestAnimationFrame(() => { sp.style.transform = 'scale(1)'; sp.style.opacity = '0'; });
-    setTimeout(() => sp.remove(), 500);
-  }
-
-  document.addEventListener('pointerdown', (e) => {
-    const t = e.target.closest('.gen-fab, .pill-btn, .icon-pill, .assist-chip, .quick-preset, .feat-card, .cat-chip, .chart-row, .option-card, .sel-pill, .lb-act, .scrim-btn');
-    if (t && !t.disabled) attachRipple(t, e);
-  }, { passive: true });
-
-  let toastTimer = null;
-  function showToast(msg) {
-    const el = $('toast');
-    el.textContent = msg;
-    el.classList.add('show');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 1900);
-  }
-
   function fmtSec(s) {
     if (s == null || s < 0 || !isFinite(s)) return '--';
     s = Math.round(s);
@@ -2015,910 +1153,604 @@
     const m = Math.floor(s / 60), r = s % 60;
     return m + 'm' + (r < 10 ? '0' : '') + r + 's';
   }
-
-  function estimateSeconds() {
-    const px = state.width * state.height;
-    if (px >= 750000) {
-      if (state.cascade) return Math.round(state.steps * 12 + 24);
-      const p = state.taylorMode === 2 ? 25 : (state.taylorMode === 1 ? 31 : 38);
-      return Math.round(state.steps * p + 20);
-    }
-    if (px >= 360000) {
-      const p = state.taylorMode === 2 ? 12 : (state.taylorMode === 1 ? 15 : 18);
-      return Math.round(state.steps * p + 9);
-    }
-    const p = state.taylorMode === 2 ? 7.8 : (state.taylorMode === 1 ? 9.5 : 11.2);
-    return Math.round(state.steps * p + 6);
-  }
-
-  function autoResizePrompt() {
-    const el = $('promptInput');
+  function autoGrow() {
+    const el = $('promptIn');
     el.style.height = 'auto';
     el.style.height = Math.min(112, Math.max(38, el.scrollHeight)) + 'px';
   }
 
-  // ── Render Studio Quick Shelf & CH Play Explore Tab ──────
-  function renderExplore() {
-    // 1. Studio Quick Preset Shelf (4 crisp horizontal gradient cards)
-    const qr = $('quickPresetRail');
-    qr.innerHTML = '';
-    PRESETS.slice(0, 6).forEach(p => {
-      const btn = document.createElement('button');
-      btn.className = 'quick-preset';
-      btn.style.background = p.grad;
-      btn.innerHTML = `
-        <span class="qp-tag mono">${escapeHtml(p.shortMeta)}</span>
-        <span class="qp-name">${escapeHtml(p.name)}</span>
-      `;
-      btn.onclick = () => applyPreset(p, false);
-      qr.appendChild(btn);
-    });
-
-    // 2. Explore Tab Featured Carousel (CH Play Wide Peeking Cards)
-    const fr = $('featuredRail');
-    fr.innerHTML = '';
-    PRESETS.filter(p => p.featured).forEach(p => {
-      const card = document.createElement('div');
-      card.className = 'feat-card';
-      card.style.background = p.grad;
-      card.innerHTML = `
-        <svg class="feat-art" viewBox="0 0 100 100" fill="none">
-          <circle cx="70" cy="30" r="46" stroke="#FFFFFF" stroke-width="10"/>
-          <rect x="14" y="48" width="44" height="44" rx="12" fill="#FFFFFF"/>
-        </svg>
-        <div class="feat-top">
-          <span class="feat-badge mono">${escapeHtml(p.badge)}</span>
-        </div>
-        <div class="feat-body">
-          <div class="feat-title">${escapeHtml(p.name)}</div>
-          <div class="feat-desc">${escapeHtml(p.desc)}</div>
-        </div>
-        <div class="feat-foot">
-          <span class="feat-specs mono">${escapeHtml(p.meta)}</span>
-          <button class="feat-cta">Dùng ngay</button>
-        </div>
-      `;
-      card.onclick = () => applyPreset(p, true);
-      fr.appendChild(card);
-    });
-
-    renderChartList();
-  }
-
-  function renderChartList() {
-    const list = $('chartList');
-    const items = PRESETS.filter(p => state.exploreCat === 'all' || p.cat === state.exploreCat);
-    list.innerHTML = '';
-    items.forEach((p, idx) => {
-      const row = document.createElement('div');
-      row.className = 'chart-row';
-      row.innerHTML = `
-        <span class="chart-rank mono">${idx + 1}</span>
-        <div class="chart-icon" style="background:${p.grad}">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p.icon}</svg>
-        </div>
-        <div class="chart-info">
-          <div class="chart-name">${escapeHtml(p.name)}</div>
-          <div class="chart-desc">${escapeHtml(p.desc)}</div>
-          <div class="chart-meta mono">${escapeHtml(p.meta)}</div>
-        </div>
-        <button class="chart-btn">Chọn</button>
-      `;
-      row.onclick = () => applyPreset(p, true);
-      list.appendChild(row);
-    });
-  }
-
-  function applyPreset(p, jumpStudio) {
-    haptic('click');
-    $('promptInput').value = p.prompt;
-    autoResizePrompt();
-    state.width = p.width;
-    state.height = p.height;
-    state.steps = p.steps;
-    state.taylorMode = p.taylorMode;
-    const models = (state.telemetry && state.telemetry.models) || [];
-    const targetM = models.find(m => m.id === p.modelId && m.ready);
-    if (targetM) {
-      state.modelId = targetM.id;
-      state.dlaDir = targetM.dlaDir;
-      state.cfg = targetM.defaultCfg;
-      state.shiftTerminal = targetM.shiftTerminal || 0;
-    }
-    setMode('gen');
-    renderModelSheet();
-    renderControls();
-    if (jumpStudio) switchTab('studio');
-    showToast(`Đã nạp preset: ${p.name}`);
-  }
-
-  // ── Dual-Buffer Zero-Flicker Stage Image Loader ──────────
-  let stageLoadTicket = 0;
-  function setStageImage(url, clickable, useContain) {
+  // Stage dual-buffer cross-fade
+  let loadSeq = 0;
+  function setStageImg(url, clickable) {
     if (!url) {
-      state.currentStageUrl = '';
-      $('stageImgA').classList.remove('visible', 'clickable', 'contain');
-      $('stageImgB').classList.remove('visible', 'clickable', 'contain');
+      S.curUrl = '';
+      $('imgA').classList.remove('visible', 'clickable');
+      $('imgB').classList.remove('visible', 'clickable');
       return;
     }
-    if (url === state.currentStageUrl) {
-      const cur = state.stageActiveBuf === 'A' ? $('stageImgA') : $('stageImgB');
-      cur.classList.toggle('clickable', !!clickable);
-      cur.classList.toggle('contain', !!useContain);
+    if (url === S.curUrl) {
+      (S.buf === 'A' ? $('imgA') : $('imgB')).classList.toggle('clickable', !!clickable);
       return;
     }
-    const ticket = ++stageLoadTicket;
-    const nextBuf = state.stageActiveBuf === 'A' ? 'B' : 'A';
-    const nextEl = nextBuf === 'A' ? $('stageImgA') : $('stageImgB');
-    const prevEl = state.stageActiveBuf === 'A' ? $('stageImgA') : $('stageImgB');
-
-    const loader = new Image();
-    loader.onload = () => {
-      if (ticket !== stageLoadTicket) return;
-      nextEl.src = url;
-      nextEl.classList.toggle('clickable', !!clickable);
-      nextEl.classList.toggle('contain', !!useContain);
-      const reveal = () => {
-        if (ticket !== stageLoadTicket) return;
-        nextEl.classList.add('visible');
-        prevEl.classList.remove('visible', 'clickable');
-        state.stageActiveBuf = nextBuf;
-        state.currentStageUrl = url;
+    const seq = ++loadSeq;
+    const nxt = S.buf === 'A' ? 'B' : 'A';
+    const nEl = nxt === 'A' ? $('imgA') : $('imgB');
+    const pEl = S.buf === 'A' ? $('imgA') : $('imgB');
+    const im = new Image();
+    im.onload = () => {
+      if (seq !== loadSeq) return;
+      nEl.src = url;
+      nEl.classList.toggle('clickable', !!clickable);
+      const show = () => {
+        if (seq !== loadSeq) return;
+        nEl.classList.add('visible');
+        pEl.classList.remove('visible', 'clickable');
+        S.buf = nxt; S.curUrl = url;
       };
-      if (nextEl.decode) nextEl.decode().then(reveal).catch(reveal);
-      else requestAnimationFrame(reveal);
+      if (nEl.decode) nEl.decode().then(show).catch(show); else requestAnimationFrame(show);
     };
-    loader.src = url;
+    im.src = url;
   }
 
-  function updateStageAspect(w, h) {
-    const vp = $('stageViewport');
-    vp.classList.remove('landscape', 'portrait');
-    if (w > h) vp.classList.add('landscape');
-    else if (h > w) vp.classList.add('portrait');
+  function setAspect(w, h) {
+    const b = $('stageBox');
+    b.classList.remove('portrait', 'landscape');
+    if (h > w) b.classList.add('portrait');
+    else if (w > h) b.classList.add('landscape');
   }
 
-  // ── Render Controls ──────────────────────────────────────
-  function renderControls() {
-    const models = (state.telemetry && state.telemetry.models) || [];
-    const curModel = models.find(m => m.id === state.modelId);
-    $('chipModelVal').textContent = curModel ? curModel.label : (state.modelId === 'ultra8' ? 'Ultra 8-Step' : 'Fast 4-Step');
+  function renderUI() {
+    const models = (S.tel && S.tel.models) || [];
+    const cur = models.find(m => m.id === S.modelId);
+    $('modelLabel').textContent = cur ? cur.label : 'Qwen 2.1';
+    const res = S.w === S.h ? `${S.w}px` : `${S.w}×${S.h}`;
+    $('sizeLabel').textContent = `${res} · ${S.steps} bước`;
 
-    const resTag = state.width === state.height ? (state.width + 'px') : (state.width + '×' + state.height);
-    $('chipParamVal').textContent = `${resTag} · ${state.steps}st · T${state.taylorMode}`;
+    const hasImg = !!S.refPath;
+    $('btnAttach').classList.toggle('has-img', hasImg);
+    $('attachChip').classList.toggle('show', hasImg);
+    if (hasImg) {
+      $('attachThumb').src = S.refUrl;
+      $('attachName').textContent = S.refName || 'Ảnh đính kèm';
+    }
 
-    $('chipMode').classList.toggle('on', state.mode === 'edit');
-    $('chipModeLabel').textContent = state.mode === 'edit' ? 'Đang sửa ảnh' : 'Sửa ảnh';
+    const running = S.gen.status === 'running';
+    const hasPrompt = $('promptIn').value.trim().length > 0;
+    $('btnGo').disabled = running || !hasPrompt;
+    $('btnGo').textContent = running ? '...' : (hasImg ? 'Sửa' : 'Tạo');
 
-    const isRunning = state.gen.status === 'running';
-    const promptVal = $('promptInput').value.trim();
-    const hasRef = state.mode !== 'edit' || !!state.refImagePath;
-    $('btnGenerate').disabled = isRunning || !promptVal || !hasRef;
-    $('ctaLabel').textContent = isRunning ? 'Đang chạy' : (state.mode === 'edit' ? 'Sửa' : 'Tạo');
-    $('ctaEta').textContent = fmtSec(estimateSeconds());
-    $('ctaEta').style.display = isRunning ? 'none' : 'inline';
-
-    document.querySelectorAll('#resGrid .sel-pill').forEach(b => {
-      b.classList.toggle('active', +b.dataset.w === state.width && +b.dataset.h === state.height);
+    document.querySelectorAll('#resGrid .choice').forEach(b => {
+      b.classList.toggle('active', +b.dataset.w === S.w && +b.dataset.h === S.h);
     });
-    $('stepsRange').value = state.steps;
-    $('stepsVal').textContent = state.steps + ' st';
-    document.querySelectorAll('#taylorGrid .sel-pill').forEach(b => {
-      b.classList.toggle('active', +b.dataset.t === state.taylorMode);
+    $('stepsRange').value = S.steps;
+    $('stepsVal').textContent = S.steps + ' st';
+    document.querySelectorAll('#taylorGrid .choice').forEach(b => {
+      b.classList.toggle('active', +b.dataset.t === S.taylor);
     });
-    $('swOptimize').classList.toggle('on', state.optimizePrompt);
-    $('swCascade').classList.toggle('on', state.cascade);
-    $('btnClearPrompt').classList.toggle('show', $('promptInput').value.length > 0);
   }
 
-  // ── Telemetry ────────────────────────────────────────────
   function renderTelemetry(t) {
-    state.telemetry = t;
-    const temp = t.tempC != null ? t.tempC.toFixed(1) : '--';
-    const ram = t.freeRamGb != null ? t.freeRamGb.toFixed(1) : '--';
-    $('telemText').textContent = `${temp}° · ${ram}G`;
-    const dot = $('telemDot');
-    dot.className = 'dot' + (t.tempC >= 43 ? ' hot' : (t.tempC >= 39 ? ' warn' : ''));
-
-    $('storageBanner').style.display = t.hasStorage ? 'none' : 'flex';
-
-    const ib = $('islandBtn');
-    const showIslandBanner = !!t.liveUpdatesSupported && !t.canPostLiveUpdates && !state.islandDismissed;
-    $('islandBanner').style.display = showIslandBanner ? 'flex' : 'none';
-    ib.style.display = t.liveUpdatesSupported ? 'flex' : 'none';
-    ib.classList.toggle('island-on', !!t.canPostLiveUpdates);
-    ib.classList.toggle('island-needs', !!t.liveUpdatesSupported && !t.canPostLiveUpdates);
+    S.tel = t;
+    const temp = t.tempC != null ? t.tempC.toFixed(0) : '--';
+    $('tempVal').textContent = `${temp}°C`;
+    $('tempDot').className = 'dot' + (t.tempC >= 43 ? ' hot' : (t.tempC >= 39 ? ' warn' : ''));
+    $('storageBanner').classList.toggle('show', !t.hasStorage);
+    $('islandBanner').classList.toggle('show', !!t.liveUpdatesSupported && !t.canPostLiveUpdates && !S.islandDismissed);
 
     if (t.models && t.models.length) {
-      const exists = t.models.find(m => m.id === state.modelId && m.ready);
-      if (!exists) {
-        const firstReady = t.models.find(m => m.ready);
-        if (firstReady) {
-          state.modelId = firstReady.id;
-          state.dlaDir = firstReady.dlaDir;
-          state.steps = firstReady.defaultSteps;
-          state.cfg = firstReady.defaultCfg;
-          state.shiftTerminal = firstReady.shiftTerminal || 0;
+      const ok = t.models.find(m => m.id === S.modelId && m.ready);
+      if (!ok) {
+        const first = t.models.find(m => m.ready);
+        if (first) {
+          S.modelId = first.id; S.dlaDir = first.dlaDir;
+          S.steps = first.defaultSteps; S.cfg = first.defaultCfg; S.shiftTerminal = first.shiftTerminal || 0;
+          if (first.defaultTaylor != null) S.taylor = first.defaultTaylor;
         }
       }
     }
-    renderModelSheet();
-    renderControls();
+    renderModelList();
+    renderUI();
   }
 
-  function renderModelSheet() {
-    const models = (state.telemetry && state.telemetry.models) || [];
-    const list = $('modelList');
-    list.innerHTML = '';
+  function renderModelList() {
+    const models = (S.tel && S.tel.models) || [];
+    const el = $('modelList');
+    el.innerHTML = '';
     models.forEach(m => {
-      const card = document.createElement('div');
-      card.className = 'option-card' + (m.id === state.modelId ? ' selected' : '') + (!m.ready ? ' disabled' : '');
-      card.innerHTML = `
+      const row = document.createElement('div');
+      row.className = 'opt-row' + (m.id === S.modelId ? ' selected' : '') + (!m.ready ? ' disabled' : '');
+      const badge = !m.ready ? 'Chưa cài' : (m.id.startsWith('i4_') ? `INT4 · ${m.defaultSteps}st` : (m.id === 'base' ? 'BASE' : `INT8 · ${m.defaultSteps}st`));
+      row.innerHTML = `
         <div>
-          <div class="opt-name">${escapeHtml(m.label)}</div>
-          <div class="opt-desc">${escapeHtml(m.desc)}</div>
+          <div class="opt-name">${esc(m.label)}</div>
+          <div class="opt-desc">${esc(m.desc)}</div>
         </div>
-        <span class="opt-tag mono">${m.ready ? (m.defaultSteps + 'st') : 'Thiếu DLA'}</span>
+        <span class="opt-badge mono">${badge}</span>
       `;
-      card.onclick = () => {
+      row.onclick = () => {
         if (!m.ready) return;
         haptic('click');
-        state.modelId = m.id;
-        state.dlaDir = m.dlaDir;
-        state.steps = m.defaultSteps;
-        state.cfg = m.defaultCfg;
-        state.shiftTerminal = m.shiftTerminal || 0;
-        renderModelSheet();
-        renderControls();
-        closeSheets();
+        S.modelId = m.id; S.dlaDir = m.dlaDir;
+        S.steps = m.defaultSteps; S.cfg = m.defaultCfg; S.shiftTerminal = m.shiftTerminal || 0;
+        if (m.defaultTaylor != null) S.taylor = m.defaultTaylor;
+        renderModelList(); renderUI(); closeSheets();
+        toast(`Đã chọn: ${m.label}`);
       };
-      list.appendChild(card);
+      el.appendChild(row);
     });
   }
 
-  // ── Live Generation State (Activates AI Aura ONLY While Running!) ──
-  function renderGenState(g) {
-    const prevStatus = state.gen.status;
-    state.gen = g || { status: 'idle', phase: 'idle', percent: 0 };
-    const running = state.gen.status === 'running';
+  function renderPresets() {
+    // 4 tiny starter pills for empty screen
+    const sr = $('starterRow');
+    sr.innerHTML = '';
+    PRESETS.slice(0, 4).forEach(p => {
+      const b = document.createElement('button');
+      b.className = 'starter-chip';
+      b.textContent = p.name;
+      b.onclick = () => applyPreset(p);
+      sr.appendChild(b);
+    });
 
-    // Toggle GPU animations strictly on/off so idle uses 0% GPU & 1Hz LTPO
-    $('appRoot').classList.toggle('is-generating', running);
-    $('stageShell').classList.toggle('generating', running);
+    // Full clean list inside sheet
+    const pl = $('presetList');
+    pl.innerHTML = '';
+    PRESETS.forEach(p => {
+      const row = document.createElement('div');
+      row.className = 'preset-item';
+      row.innerHTML = `
+        <div><div class="pi-name">${esc(p.name)}</div><div class="pi-sub">${esc(p.sub)}</div></div>
+        <span class="sm-btn">Chọn</span>
+      `;
+      row.onclick = () => { applyPreset(p); closeSheets(); };
+      pl.appendChild(row);
+    });
+  }
 
-    if (running) {
-      $('errCard').classList.remove('show');
-      $('stageEmpty').style.display = 'none';
-      $('artworkScrim').classList.remove('show');
-      $('genFooter').classList.add('show');
-      $('stageHud').classList.add('show');
-      updateStageAspect(g.width || state.width, g.height || state.height);
+  function applyPreset(p) {
+    haptic('click');
+    $('promptIn').value = p.p;
+    autoGrow();
+    S.w = p.w; S.h = p.h; S.steps = p.st;
+    const models = (S.tel && S.tel.models) || [];
+    const target = models.find(m => m.id === p.m && m.ready) || models.find(m => m.ready);
+    if (target) {
+      S.modelId = target.id; S.dlaDir = target.dlaDir;
+      S.cfg = target.defaultCfg; S.shiftTerminal = target.shiftTerminal || 0;
+      if (target.defaultTaylor != null) S.taylor = target.defaultTaylor;
+    }
+    renderModelList(); renderUI();
+    toast(`Đã nạp: ${p.name}`);
+  }
+
+  function renderGen(g) {
+    const prev = S.gen.status;
+    S.gen = g || { status: 'idle', phase: 'idle', percent: 0 };
+    const run = S.gen.status === 'running';
+
+    $('stageFrame').classList.toggle('generating', run);
+
+    if (run) {
+      $('errBox').classList.remove('show');
+      $('emptyState').style.display = 'none';
+      $('stageWrap').classList.add('show');
+      $('imgActions').classList.remove('show');
+      $('genBar').classList.add('show');
+      setAspect(g.width || S.w, g.height || S.h);
 
       const pct = Math.max(0, Math.min(100, g.percent || 0));
-      $('genPhaseLabel').textContent = g.phaseLabel || 'Đang xử lý...';
+      $('genLabel').textContent = g.phaseLabel || 'Đang xử lý...';
       $('genPct').textContent = pct + '%';
+      $('progFill').style.transform = `scaleX(${pct / 100})`;
+      const eta = (g.etaSec != null && g.etaSec >= 0) ? `Còn ~${fmtSec(g.etaSec)} · ` : '';
+      const spd = (g.secPerStep && g.secPerStep > 0) ? `${g.secPerStep.toFixed(1)}s/st · ` : '';
+      $('genSub').textContent = `${eta}${spd}${(g.tempC || 0).toFixed(0)}°C`;
+      if (g.tempC) $('tempVal').textContent = `${g.tempC.toFixed(0)}°C`;
 
-      $('segLlm').style.transform = `scaleX(${Math.max(0, Math.min(1, pct / 10))})`;
-      $('segDit').style.transform = `scaleX(${Math.max(0, Math.min(1, (pct - 10) / 78))})`;
-      $('segVae').style.transform = `scaleX(${Math.max(0, Math.min(1, (pct - 88) / 12))})`;
-
-      if (g.phase === 'vae') {
-        $('mLayer').textContent = `T${g.vaeTile || 1}/${g.vaeTiles || 1} S${g.vaeStage || 1}/6`;
-      } else if (g.phase === 'diffusion') {
-        $('mLayer').textContent = `S${g.step || 1}/${g.totalSteps || state.steps} L${g.layer || 0}`;
-      } else {
-        $('mLayer').textContent = g.llmCached ? 'CACHE HIT' : 'LLM 8B';
-      }
-      $('mSpeed').textContent = (g.secPerStep && g.secPerStep > 0) ? (g.secPerStep.toFixed(1) + 's/st') : '-- s/st';
-      $('mTime').textContent = `${(g.tempC || 0).toFixed(1)}° ${fmtSec(g.elapsedSec || 0)}`;
-
-      // Sync top pill temp live from GenerationService too
-      if (g.tempC && g.freeRamGb != null) {
-        $('telemText').textContent = `${g.tempC.toFixed(1)}° · ${g.freeRamGb.toFixed(1)}G`;
-      }
-
-      const hudLeft = $('hudLeft');
-      if (g.phase === 'vae') {
-        hudLeft.className = 'hud-pill mono ok';
-        hudLeft.textContent = `WANVAE · T${g.vaeTile || 1}/${g.vaeTiles || 1}`;
-      } else if (g.previewUrl) {
-        const shownStep = (!state.filmPinnedLive && state.filmSelectedStep) ? state.filmSelectedStep : (g.previewStep || g.step || 1);
-        hudLeft.className = 'hud-pill mono ai';
-        hudLeft.textContent = `DRAFT · STEP ${shownStep}/${g.totalSteps || state.steps}`;
-      } else {
-        hudLeft.className = 'hud-pill mono';
-        hudLeft.textContent = g.phase === 'diffusion' ? `STEP ${g.step || 1}/${g.totalSteps || state.steps}` : 'QWEN3VL-8B';
-      }
-      $('hudRight').textContent = (g.etaSec != null && g.etaSec >= 0) ? ('ETA ' + fmtSec(g.etaSec)) : `${pct}%`;
-
-      const history = Array.isArray(g.previewHistory) ? g.previewHistory : [];
+      const hist = Array.isArray(g.previewHistory) ? g.previewHistory : [];
       if (g.previewUrl) {
-        $('draftPlaceholder').classList.remove('show');
-        if (history.length !== state.lastPreviewCount) {
-          state.lastPreviewCount = history.length;
-          renderFilmstrip(history);
-        }
-        if (state.filmPinnedLive) {
-          setStageImage(g.previewUrl, false, true);
-        }
+        $('waitLayer').classList.remove('show');
+        const stShown = (!S.pinnedLive && S.selStep) ? S.selStep : (g.previewStep || g.step || 1);
+        $('draftBadge').textContent = g.phase === 'vae' ? 'WANVAE' : `DRAFT S${stShown}/${g.totalSteps || S.steps}`;
+        $('draftBadge').classList.add('show');
+        if (hist.length !== S.lastPrevCnt) { S.lastPrevCnt = hist.length; renderFilm(hist); }
+        if (S.pinnedLive) setStageImg(g.previewUrl, false);
       } else {
-        state.lastPreviewCount = 0;
-        state.filmPinnedLive = true;
-        state.filmSelectedStep = null;
+        S.lastPrevCnt = 0; S.pinnedLive = true; S.selStep = null;
         $('filmstrip').classList.remove('show');
-        $('draftPlaceholder').classList.add('show');
-        $('draftWaitTitle').textContent = g.phase === 'diffusion'
-          ? `Đang vẽ Step 1/${g.totalSteps || state.steps} · Layer ${g.layer || 0}/32`
-          : (g.phaseLabel || 'Đang phân tích ngữ cảnh...');
-        $('draftWaitSub').textContent = 'Ảnh draft sẽ xuất hiện ngay sau Step 1';
-        setStageImage('', false, false);
+        $('draftBadge').classList.remove('show');
+        $('waitLayer').classList.add('show');
+        $('waitTitle').textContent = g.phase === 'diffusion'
+          ? `Đang vẽ Step 1/${g.totalSteps || S.steps} · L${g.layer || 0}/32`
+          : (g.phaseLabel || 'Đang hiểu prompt...');
+        $('waitSub').textContent = 'Ảnh nháp sẽ hiện ngay khi xong Step 1';
+        setStageImg('', false);
       }
     } else {
-      $('genFooter').classList.remove('show');
+      $('genBar').classList.remove('show');
       $('filmstrip').classList.remove('show');
-      $('draftPlaceholder').classList.remove('show');
-      $('stageHud').classList.remove('show');
-      state.lastPreviewCount = 0;
-      state.filmPinnedLive = true;
+      $('waitLayer').classList.remove('show');
+      $('draftBadge').classList.remove('show');
+      S.lastPrevCnt = 0; S.pinnedLive = true;
 
-      if (g.status === 'done' && prevStatus === 'running') {
+      if (g.status === 'done' && prev === 'running') {
         haptic('confirm');
-        showToast(`Hoàn tất trong ${fmtSec(g.elapsedSec)}`);
+        toast(`Xong trong ${fmtSec(g.elapsedSec)}`);
         refreshGallery(true);
       } else if (g.status === 'error') {
         haptic('reject');
         $('errTitle').textContent = g.phaseLabel || 'Lỗi tạo ảnh';
-        $('errLog').textContent = g.error || 'Unknown error';
-        $('errCard').classList.add('show');
-      } else if (g.status === 'cancelled' && prevStatus === 'running') {
-        showToast('Đã huỷ tác vụ');
+        $('errPre').textContent = g.error || '';
+        $('errBox').classList.add('show');
+      } else if (g.status === 'cancelled' && prev === 'running') {
+        toast('Đã huỷ');
       }
-      renderIdleStage();
+      renderIdleCanvas();
     }
-    renderControls();
+    renderUI();
   }
 
-  function renderFilmstrip(history) {
-    const strip = $('filmstrip');
-    const items = $('filmItems');
-    if (!history.length) { strip.classList.remove('show'); return; }
+  function renderFilm(hist) {
+    const strip = $('filmstrip'), box = $('filmItems');
+    if (!hist.length) { strip.classList.remove('show'); return; }
     strip.classList.add('show');
-    items.innerHTML = '';
-    const latestStep = history[history.length - 1].step;
-    history.forEach((h) => {
-      const btn = document.createElement('div');
-      const isSelected = state.filmPinnedLive ? (h.step === latestStep) : (h.step === state.filmSelectedStep);
-      btn.className = 'film-item' + (isSelected ? ' active' : '');
-      btn.innerHTML = `<img src="${h.url}" alt="S${h.step}"><span class="film-step mono">S${h.step}</span>`;
-      btn.onclick = () => {
+    box.innerHTML = '';
+    const last = hist[hist.length - 1].step;
+    hist.forEach(h => {
+      const b = document.createElement('div');
+      const act = S.pinnedLive ? (h.step === last) : (h.step === S.selStep);
+      b.className = 'film-btn' + (act ? ' active' : '');
+      b.innerHTML = `<img src="${h.url}" alt=""><span class="film-tag mono">S${h.step}</span>`;
+      b.onclick = () => {
         haptic('tick');
-        state.filmPinnedLive = (h.step === latestStep);
-        state.filmSelectedStep = h.step;
-        $('btnFilmLive').classList.toggle('pinned', state.filmPinnedLive);
-        setStageImage(h.url, false, true);
-        $('hudLeft').textContent = `DRAFT · STEP ${h.step}/${state.gen.totalSteps || state.steps}`;
-        renderFilmstrip(history);
+        S.pinnedLive = (h.step === last); S.selStep = h.step;
+        $('btnLive').classList.toggle('on', S.pinnedLive);
+        setStageImg(h.url, false);
+        $('draftBadge').textContent = `DRAFT S${h.step}/${S.gen.totalSteps || S.steps}`;
+        renderFilm(hist);
       };
-      items.appendChild(btn);
+      box.appendChild(b);
     });
-    $('btnFilmLive').classList.toggle('pinned', state.filmPinnedLive);
+    $('btnLive').classList.toggle('on', S.pinnedLive);
     strip.scrollLeft = strip.scrollWidth;
   }
 
-  function renderIdleStage() {
-    if (state.gen.status === 'running') return;
-    if (state.gallery.length > 0) {
-      const latest = state.gallery[0];
-      $('stageEmpty').style.display = 'none';
-      $('artworkScrim').classList.add('show');
-      const w = (latest.meta && latest.meta.width) || latest.imgW || 1024;
-      const h = (latest.meta && latest.meta.height) || latest.imgH || 1024;
-      updateStageAspect(w, h);
-      setStageImage(latest.url, true, false);
-
-      const m = latest.meta || {};
-      $('resPrompt').textContent = m.prompt || latest.file;
+  function renderIdleCanvas() {
+    if (S.gen.status === 'running') return;
+    if (S.gallery.length > 0) {
+      const it = S.gallery[0];
+      const m = it.meta || {};
+      const w = m.width || it.imgW || 512, h = m.height || it.imgH || 512;
+      $('emptyState').style.display = 'none';
+      $('stageWrap').classList.add('show');
+      $('imgActions').classList.add('show');
+      setAspect(w, h);
+      setStageImg(it.url, true);
       const parts = [`${w}×${h}`];
       if (m.steps) parts.push(`${m.steps}st`);
       if (m.elapsedSec) parts.push(fmtSec(m.elapsedSec));
-      if (m.seed) parts.push(`#${m.seed}`);
-      $('resSpecs').textContent = parts.join(' · ');
+      $('imgMeta').textContent = parts.join(' · ');
     } else {
-      $('stageEmpty').style.display = 'flex';
-      $('artworkScrim').classList.remove('show');
-      updateStageAspect(1, 1);
-      setStageImage('', false, false);
+      $('emptyState').style.display = 'flex';
+      $('stageWrap').classList.remove('show');
+      setStageImg('', false);
     }
   }
 
-  // ── Gallery ──────────────────────────────────────────────
-  function getFilteredGallery() {
-    return state.gallery.filter(item => {
-      const w = (item.meta && item.meta.width) || item.imgW || 0;
-      const h = (item.meta && item.meta.height) || item.imgH || 0;
-      if (state.galFilter === '1k') return Math.max(w, h) >= 1024;
-      if (state.galFilter === '512') return Math.max(w, h) > 0 && Math.max(w, h) <= 512;
-      if (state.galFilter === 'wide') return w > 0 && h > 0 && w !== h;
+  // Gallery
+  function filteredGal() {
+    return S.gallery.filter(it => {
+      const w = (it.meta && it.meta.width) || it.imgW || 0;
+      const h = (it.meta && it.meta.height) || it.imgH || 0;
+      if (S.galFilter === '1k') return Math.max(w, h) >= 1024;
+      if (S.galFilter === '512') return Math.max(w, h) > 0 && Math.max(w, h) <= 512;
       return true;
     });
   }
 
   function refreshGallery(silent) {
-    try {
-      const raw = Bridge ? Bridge.getGallery() : '[]';
-      state.gallery = JSON.parse(raw || '[]');
-    } catch (_) {
-      state.gallery = [];
-    }
-    const badge = $('navGalCount');
-    badge.textContent = String(state.gallery.length);
-    badge.style.display = state.gallery.length > 0 ? 'flex' : 'none';
-    renderGalleryGrid();
-    renderIdleStage();
-    if (!silent) showToast(`Đã tải ${state.gallery.length} ảnh`);
+    try { S.gallery = JSON.parse((Bridge && Bridge.getGallery()) || '[]'); } catch (_) { S.gallery = []; }
+    $('galBadge').textContent = String(S.gallery.length);
+    renderGalGrid();
+    renderIdleCanvas();
+    if (!silent) toast(`Đã tải ${S.gallery.length} ảnh`);
   }
 
-  function renderGalleryGrid() {
-    const list = getFilteredGallery();
-    $('galCount').textContent = `${list.length} ảnh đã lưu`;
-    const grid = $('galGrid');
-    const empty = $('galEmpty');
+  function renderGalGrid() {
+    const list = filteredGal(), grid = $('galGrid'), emp = $('galEmpty');
     grid.innerHTML = '';
-    if (!list.length) { empty.style.display = 'block'; return; }
-    empty.style.display = 'none';
+    if (!list.length) { emp.style.display = 'block'; return; }
+    emp.style.display = 'none';
     const frag = document.createDocumentFragment();
-    list.forEach((item, idx) => {
-      const w = (item.meta && item.meta.width) || item.imgW || 0;
-      const h = (item.meta && item.meta.height) || item.imgH || 0;
-      const badge = w >= 1024 || h >= 1024 ? (w === h ? '1K' : `${w}×${h}`) : (w ? `${w}` : 'PNG');
-
-      const card = document.createElement('div');
-      card.className = 'gal-card';
-      const img = document.createElement('img');
-      img.loading = 'lazy';
-      img.decoding = 'async';
-      img.alt = item.file;
-      img.onload = () => img.classList.add('loaded');
-      img.src = item.thumbUrl || item.url;
-      card.appendChild(img);
-
-      const tag = document.createElement('span');
-      tag.className = 'gal-badge mono';
-      tag.textContent = badge;
-      card.appendChild(tag);
-
-      card.onclick = () => { haptic('tick'); openLightbox(list, idx); };
-      frag.appendChild(card);
+    list.forEach((it, idx) => {
+      const w = (it.meta && it.meta.width) || it.imgW || 0;
+      const h = (it.meta && it.meta.height) || it.imgH || 0;
+      const tag = Math.max(w, h) >= 1024 ? '1K' : (w ? `${w}` : 'PNG');
+      const d = document.createElement('div');
+      d.className = 'gal-tile';
+      const im = document.createElement('img');
+      im.loading = 'lazy'; im.decoding = 'async';
+      im.onload = () => im.classList.add('loaded');
+      im.src = it.thumbUrl || it.url;
+      d.appendChild(im);
+      const sp = document.createElement('span');
+      sp.className = 'gal-tag mono'; sp.textContent = tag;
+      d.appendChild(sp);
+      d.onclick = () => { haptic('tick'); openLB(list, idx); };
+      frag.appendChild(d);
     });
     grid.appendChild(frag);
   }
 
-  // ── Tabs & Sheets ────────────────────────────────────────
-  function switchTab(tab) {
-    if (state.tab === tab) return;
-    haptic('tick');
-    state.tab = tab;
-    $('viewStudio').classList.toggle('active', tab === 'studio');
-    $('viewExplore').classList.toggle('active', tab === 'explore');
-    $('viewGallery').classList.toggle('active', tab === 'gallery');
-    $('navStudio').classList.toggle('active', tab === 'studio');
-    $('navExplore').classList.toggle('active', tab === 'explore');
-    $('navGallery').classList.toggle('active', tab === 'gallery');
-    if (tab === 'gallery') refreshGallery(true);
-  }
-
+  // Sheets & Overlays
   function openSheet(id) {
-    haptic('tick');
-    closeSheets(true);
-    state.openSheet = id;
-    $('sheetBackdrop').classList.add('open');
-    $(id).classList.add('open');
+    haptic('tick'); closeSheets(true);
+    S.openSheet = id; $('backdrop').classList.add('open'); $(id).classList.add('open');
   }
-
   function closeSheets(silent) {
-    if (!state.openSheet) return;
+    if (!S.openSheet) return;
     if (!silent) haptic('tick');
-    $(state.openSheet).classList.remove('open');
-    $('sheetBackdrop').classList.remove('open');
-    state.openSheet = null;
+    $(S.openSheet).classList.remove('open'); $('backdrop').classList.remove('open');
+    S.openSheet = null;
   }
+  function openGal() { haptic('tick'); S.galOpen = true; refreshGallery(true); $('galOverlay').classList.add('open'); }
+  function closeGal() { S.galOpen = false; $('galOverlay').classList.remove('open'); }
 
-  // ── Full-Screen Gesture Lightbox ─────────────────────────
-  const lb = {
-    scale: 1, tx: 0, ty: 0, swipeX: 0, dismissY: 0, mode: 'none',
-    startX: 0, startY: 0, startTime: 0, moved: false,
-    panStartTx: 0, panStartTy: 0,
-    pinchDist: 1, pinchScale: 1, pinchTx: 0, pinchTy: 0, pinchMidX: 0, pinchMidY: 0,
-    lastTapTime: 0, lastTapX: 0, lastTapY: 0, singleTapTimer: null, rafId: 0
-  };
-
-  function lbApplyTransform(animated) {
-    const wrap = $('lbImgWrap');
-    const bg = $('lbBg');
-    wrap.classList.toggle('anim', !!animated);
-    let x = lb.tx + lb.swipeX, y = lb.ty + lb.dismissY, s = lb.scale, bgOp = 1;
-    if (lb.mode === 'dismissY' && lb.dismissY > 0) {
-      const prog = Math.min(1, lb.dismissY / 280);
-      s = 1 - prog * 0.16;
-      bgOp = Math.max(0.18, 1 - prog * 0.78);
-    }
-    wrap.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(${s.toFixed(4)})`;
-    bg.style.opacity = String(bgOp);
-    const pill = $('lbZoomPill');
-    if (s > 1.06) { pill.textContent = s.toFixed(1) + '×'; pill.classList.add('show'); }
-    else pill.classList.remove('show');
+  // Gesture Lightbox
+  const lb = { s:1, tx:0, ty:0, sx:0, dy:0, mode:'none', x0:0, y0:0, t0:0, mv:false, ptx:0, pty:0, pd:1, ps:1, pmx:0, pmy:0, lt:0, lx:0, ly:0, st:null, raf:0 };
+  function lbApply(anim) {
+    const w = $('lbWrap'), bg = $('lbBg');
+    w.classList.toggle('anim', !!anim);
+    let x = lb.tx + lb.sx, y = lb.ty + lb.dy, s = lb.s, op = 1;
+    if (lb.mode === 'dy' && lb.dy > 0) { const p = Math.min(1, lb.dy / 260); s = 1 - p * 0.16; op = Math.max(0.18, 1 - p * 0.78); }
+    w.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) scale(${s.toFixed(4)})`;
+    bg.style.opacity = String(op);
+    const zp = $('lbZoom');
+    if (s > 1.06) { zp.textContent = s.toFixed(1) + '×'; zp.classList.add('show'); } else zp.classList.remove('show');
   }
-
-  function lbClampBounds(tx, ty, scale) {
-    const stage = $('lbStage'), img = $('lbImg');
-    const sw = stage.clientWidth || window.innerWidth, sh = stage.clientHeight || window.innerHeight;
-    const nw = img.naturalWidth || 1024, nh = img.naturalHeight || 1024;
-    const ratio = Math.min(sw / nw, sh / nh);
-    const maxX = Math.max(0, (nw * ratio * scale - sw) / 2);
-    const maxY = Math.max(0, (nh * ratio * scale - sh) / 2);
-    return { tx: Math.max(-maxX, Math.min(maxX, tx)), ty: Math.max(-maxY, Math.min(maxY, ty)) };
+  function lbClamp(tx, ty, s) {
+    const st = $('lbStage'), im = $('lbImg');
+    const sw = st.clientWidth || innerWidth, sh = st.clientHeight || innerHeight;
+    const nw = im.naturalWidth || 1024, nh = im.naturalHeight || 1024;
+    const r = Math.min(sw / nw, sh / nh);
+    const mx = Math.max(0, (nw * r * s - sw) / 2), my = Math.max(0, (nh * r * s - sh) / 2);
+    return { tx: Math.max(-mx, Math.min(mx, tx)), ty: Math.max(-my, Math.min(my, ty)) };
   }
-
-  function lbResetZoom(animated) {
-    lb.scale = 1; lb.tx = 0; lb.ty = 0; lb.swipeX = 0; lb.dismissY = 0; lb.mode = 'none';
-    lbApplyTransform(animated);
-  }
-
-  function openLightbox(list, idx) {
+  function lbReset(anim) { lb.s=1; lb.tx=0; lb.ty=0; lb.sx=0; lb.dy=0; lb.mode='none'; lbApply(anim); }
+  function openLB(list, idx) {
     if (!list || !list.length) return;
-    state.lbList = list.slice();
-    state.lbIdx = Math.max(0, Math.min(list.length - 1, idx));
-    state.lbOpen = true;
-    state.lbChromeHidden = false;
-    $('lightbox').classList.remove('chrome-hidden');
-    $('lightbox').classList.add('open');
-    loadLightboxImage(0);
+    S.lbList = list.slice(); S.lbIdx = Math.max(0, Math.min(list.length - 1, idx));
+    S.lbOpen = true; S.lbHide = false;
+    $('lightbox').classList.remove('chrome-hidden'); $('lightbox').classList.add('open');
+    loadLB(0);
   }
-
-  function closeLightbox() {
-    if (!state.lbOpen) return;
-    closeSheets(true);
-    state.lbOpen = false;
-    $('lightbox').classList.remove('open');
-    setTimeout(() => { lbResetZoom(false); }, 240);
+  function closeLB() {
+    if (!S.lbOpen) return;
+    closeSheets(true); S.lbOpen = false; $('lightbox').classList.remove('open');
+    setTimeout(() => lbReset(false), 220);
   }
-
-  function loadLightboxImage(slideDir) {
-    const item = state.lbList[state.lbIdx];
-    if (!item) return;
-    lbResetZoom(false);
-    const img = $('lbImg');
-    if (slideDir) {
-      lb.swipeX = slideDir * 52;
-      lbApplyTransform(false);
-      requestAnimationFrame(() => { lb.swipeX = 0; lbApplyTransform(true); });
-    }
-    img.src = item.url;
-    $('lbCounter').textContent = `${state.lbIdx + 1} / ${state.lbList.length}`;
-    const m = item.meta || {};
-    const w = m.width || item.imgW || '', h = m.height || item.imgH || '';
-    $('lbCaption').textContent = (w && h ? `[${w}×${h}] ` : '') + (m.prompt || item.file);
-    [state.lbIdx - 1, state.lbIdx + 1].forEach(i => {
-      if (i >= 0 && i < state.lbList.length) { const pre = new Image(); pre.src = state.lbList[i].url; }
-    });
+  function loadLB(dir) {
+    const it = S.lbList[S.lbIdx]; if (!it) return;
+    lbReset(false);
+    if (dir) { lb.sx = dir * 48; lbApply(false); requestAnimationFrame(() => { lb.sx = 0; lbApply(true); }); }
+    $('lbImg').src = it.url;
+    $('lbCounter').textContent = `${S.lbIdx + 1} / ${S.lbList.length}`;
+    const m = it.meta || {}, w = m.width || it.imgW || '', h = m.height || it.imgH || '';
+    $('lbCap').textContent = (w && h ? `[${w}×${h}] ` : '') + (m.prompt || it.file);
+    [S.lbIdx - 1, S.lbIdx + 1].forEach(i => { if (i >= 0 && i < S.lbList.length) { const p = new Image(); p.src = S.lbList[i].url; } });
   }
-
-  function openInfoSheet() {
-    const item = state.lbList[state.lbIdx];
-    if (!item) return;
-    const m = item.meta || {};
-    $('infoPrompt').textContent = m.prompt || '(Không có metadata prompt)';
-    const w = m.width || item.imgW || '--', h = m.height || item.imgH || '--';
+  function openInfo() {
+    const it = S.lbList[S.lbIdx]; if (!it) return;
+    const m = it.meta || {};
+    $('infoPrompt').textContent = m.prompt || '(Không có prompt)';
+    const w = m.width || it.imgW || '--', h = m.height || it.imgH || '--';
     const rows = [
-      ['Độ phân giải', `${w} × ${h}`], ['Mô hình', m.modelId || 'Qwen 2.1'],
-      ['Steps / CFG', m.steps ? `${m.steps} st · CFG ${m.cfg || 1}` : '--'],
-      ['Seed', m.seed != null ? String(m.seed) : '--'],
-      ['Thời gian', m.elapsedSec ? fmtSec(m.elapsedSec) : '--'],
-      ['Nhiệt độ', m.tempC ? `${m.tempC}°C` : '--'],
-      ['Dung lượng', item.sizeKb ? `${item.sizeKb} KB` : '--'],
-      ['Tệp', item.file]
+      ['Kích thước', `${w}×${h}`], ['Mô hình', m.modelId || 'Qwen 2.1'],
+      ['Steps', m.steps ? `${m.steps}st` : '--'], ['Seed', m.seed != null ? String(m.seed) : '--'],
+      ['Thời gian', m.elapsedSec ? fmtSec(m.elapsedSec) : '--'], ['Dung lượng', it.sizeKb ? `${it.sizeKb} KB` : '--']
     ];
-    $('infoGrid').innerHTML = rows.map(([k, v]) => `<div class="meta-kv"><div class="meta-k">${k}</div><div class="meta-v">${escapeHtml(v)}</div></div>`).join('');
+    $('infoGrid').innerHTML = rows.map(([k,v]) => `<div class="meta-cell"><div class="meta-k">${k}</div><div class="meta-v">${esc(v)}</div></div>`).join('');
     openSheet('sheetInfo');
   }
 
-  const lbStage = $('lbStage');
-  lbStage.addEventListener('touchstart', (e) => {
-    if (!state.lbOpen) return;
-    e.preventDefault();
-    $('lbImgWrap').classList.remove('anim');
+  const lbSt = $('lbStage');
+  lbSt.addEventListener('touchstart', e => {
+    if (!S.lbOpen) return; e.preventDefault(); $('lbWrap').classList.remove('anim');
     if (e.touches.length === 2) {
-      clearTimeout(lb.singleTapTimer);
-      const t0 = e.touches[0], t1 = e.touches[1];
-      lb.mode = 'pinch'; lb.moved = true;
-      lb.pinchDist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
-      lb.pinchScale = lb.scale; lb.pinchTx = lb.tx; lb.pinchTy = lb.ty;
-      lb.pinchMidX = (t0.clientX + t1.clientX) / 2; lb.pinchMidY = (t0.clientY + t1.clientY) / 2;
-      lb.swipeX = 0; lb.dismissY = 0;
+      clearTimeout(lb.st);
+      const a = e.touches[0], b = e.touches[1];
+      lb.mode='pinch'; lb.mv=true; lb.pd=Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY)||1;
+      lb.ps=lb.s; lb.ptx=lb.tx; lb.pty=lb.ty; lb.pmx=(a.clientX+b.clientX)/2; lb.pmy=(a.clientY+b.clientY)/2; lb.sx=0; lb.dy=0;
     } else if (e.touches.length === 1) {
-      const t = e.touches[0];
-      lb.startX = t.clientX; lb.startY = t.clientY; lb.startTime = Date.now(); lb.moved = false;
-      if (lb.scale > 1.04) { lb.mode = 'pan'; lb.panStartTx = lb.tx; lb.panStartTy = lb.ty; }
-      else lb.mode = 'decide';
+      const t = e.touches[0]; lb.x0=t.clientX; lb.y0=t.clientY; lb.t0=Date.now(); lb.mv=false;
+      if (lb.s > 1.04) { lb.mode='pan'; lb.ptx=lb.tx; lb.pty=lb.ty; } else lb.mode='dec';
     }
   }, { passive: false });
-
-  lbStage.addEventListener('touchmove', (e) => {
-    if (!state.lbOpen) return;
-    e.preventDefault();
-    const cx = window.innerWidth / 2, cy = window.innerHeight / 2;
+  lbSt.addEventListener('touchmove', e => {
+    if (!S.lbOpen) return; e.preventDefault();
+    const cx = innerWidth / 2, cy = innerHeight / 2;
     if (e.touches.length === 2 && lb.mode === 'pinch') {
-      const t0 = e.touches[0], t1 = e.touches[1];
-      const dist = Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY) || 1;
-      const midX = (t0.clientX + t1.clientX) / 2, midY = (t0.clientY + t1.clientY) / 2;
-      const nextScale = Math.max(0.85, Math.min(5.5, lb.pinchScale * (dist / lb.pinchDist)));
-      const ratio = nextScale / lb.pinchScale;
-      lb.scale = nextScale;
-      lb.tx = (midX - cx) - ((lb.pinchMidX - cx) - lb.pinchTx) * ratio;
-      lb.ty = (midY - cy) - ((lb.pinchMidY - cy) - lb.pinchTy) * ratio;
+      const a = e.touches[0], b = e.touches[1];
+      const d = Math.hypot(b.clientX-a.clientX,b.clientY-a.clientY)||1;
+      const mx = (a.clientX+b.clientX)/2, my = (a.clientY+b.clientY)/2;
+      const ns = Math.max(0.85, Math.min(5.5, lb.ps * (d / lb.pd)));
+      const r = ns / lb.ps; lb.s = ns;
+      lb.tx = (mx - cx) - ((lb.pmx - cx) - lb.ptx) * r;
+      lb.ty = (my - cy) - ((lb.pmy - cy) - lb.pty) * r;
     } else if (e.touches.length === 1) {
-      const t = e.touches[0], dx = t.clientX - lb.startX, dy = t.clientY - lb.startY;
-      if (!lb.moved && Math.hypot(dx, dy) > 8) {
-        lb.moved = true;
-        if (lb.mode === 'decide') {
-          if (Math.abs(dx) > Math.abs(dy)) lb.mode = 'swipeX';
-          else if (dy > 0) lb.mode = 'dismissY';
-          else lb.mode = 'none';
-        }
+      const t = e.touches[0], dx = t.clientX - lb.x0, dy = t.clientY - lb.y0;
+      if (!lb.mv && Math.hypot(dx, dy) > 8) {
+        lb.mv = true;
+        if (lb.mode === 'dec') lb.mode = Math.abs(dx) > Math.abs(dy) ? 'sx' : (dy > 0 ? 'dy' : 'none');
       }
       if (lb.mode === 'pan') {
-        const c = lbClampBounds(lb.panStartTx + dx, lb.panStartTy + dy, lb.scale);
-        lb.tx = c.tx + ((lb.panStartTx + dx) - c.tx) * 0.25;
-        lb.ty = c.ty + ((lb.panStartTy + dy) - c.ty) * 0.25;
-      } else if (lb.mode === 'swipeX') {
-        const atEdge = (dx > 0 && state.lbIdx === 0) || (dx < 0 && state.lbIdx === state.lbList.length - 1);
-        lb.swipeX = atEdge ? dx * 0.28 : dx;
-      } else if (lb.mode === 'dismissY') {
-        lb.dismissY = Math.max(0, dy);
-      }
+        const c = lbClamp(lb.ptx + dx, lb.pty + dy, lb.s);
+        lb.tx = c.tx + ((lb.ptx + dx) - c.tx) * 0.25; lb.ty = c.ty + ((lb.pty + dy) - c.ty) * 0.25;
+      } else if (lb.mode === 'sx') {
+        const edge = (dx > 0 && S.lbIdx === 0) || (dx < 0 && S.lbIdx === S.lbList.length - 1);
+        lb.sx = edge ? dx * 0.28 : dx;
+      } else if (lb.mode === 'dy') lb.dy = Math.max(0, dy);
     }
-    if (!lb.rafId) lb.rafId = requestAnimationFrame(() => { lb.rafId = 0; lbApplyTransform(false); });
+    if (!lb.raf) lb.raf = requestAnimationFrame(() => { lb.raf = 0; lbApply(false); });
   }, { passive: false });
-
-  lbStage.addEventListener('touchend', (e) => {
-    if (!state.lbOpen) return;
+  lbSt.addEventListener('touchend', e => {
+    if (!S.lbOpen) return;
     if (e.touches.length === 1 && lb.mode === 'pinch') {
-      const t = e.touches[0];
-      lb.startX = t.clientX; lb.startY = t.clientY; lb.panStartTx = lb.tx; lb.panStartTy = lb.ty; lb.mode = 'pan';
-      return;
+      const t = e.touches[0]; lb.x0=t.clientX; lb.y0=t.clientY; lb.ptx=lb.tx; lb.pty=lb.ty; lb.mode='pan'; return;
     }
     if (e.touches.length > 0) return;
-    const dt = Date.now() - lb.startTime;
-    if (!lb.moved && dt < 280) {
+    const dt = Date.now() - lb.t0;
+    if (!lb.mv && dt < 280) {
       const now = Date.now();
-      if (now - lb.lastTapTime < 260 && Math.hypot(lb.startX - lb.lastTapX, lb.startY - lb.lastTapY) < 42) {
-        clearTimeout(lb.singleTapTimer); lb.lastTapTime = 0; haptic('click');
-        if (lb.scale > 1.1) lbResetZoom(true);
+      if (now - lb.lt < 260 && Math.hypot(lb.x0 - lb.lx, lb.y0 - lb.ly) < 42) {
+        clearTimeout(lb.st); lb.lt = 0; haptic('click');
+        if (lb.s > 1.1) lbReset(true);
         else {
-          const target = 2.6, cx = window.innerWidth / 2, cy = window.innerHeight / 2;
-          const c = lbClampBounds((cx - lb.startX) * (target - 1), (cy - lb.startY) * (target - 1), target);
-          lb.scale = target; lb.tx = c.tx; lb.ty = c.ty; lb.mode = 'none'; lbApplyTransform(true);
+          const trg = 2.6, c = lbClamp((innerWidth/2 - lb.x0)*(trg-1), (innerHeight/2 - lb.y0)*(trg-1), trg);
+          lb.s = trg; lb.tx = c.tx; lb.ty = c.ty; lb.mode = 'none'; lbApply(true);
         }
       } else {
-        lb.lastTapTime = now; lb.lastTapX = lb.startX; lb.lastTapY = lb.startY;
-        clearTimeout(lb.singleTapTimer);
-        lb.singleTapTimer = setTimeout(() => {
-          state.lbChromeHidden = !state.lbChromeHidden;
-          $('lightbox').classList.toggle('chrome-hidden', state.lbChromeHidden);
-        }, 230);
+        lb.lt = now; lb.lx = lb.x0; lb.ly = lb.y0; clearTimeout(lb.st);
+        lb.st = setTimeout(() => { S.lbHide = !S.lbHide; $('lightbox').classList.toggle('chrome-hidden', S.lbHide); }, 220);
       }
       return;
     }
-    if (lb.mode === 'dismissY') {
-      if (lb.dismissY > 110 || (lb.dismissY > 46 && dt < 230)) { haptic('tick'); closeLightbox(); return; }
-      lb.dismissY = 0; lb.mode = 'none'; lbApplyTransform(true); return;
+    if (lb.mode === 'dy') {
+      if (lb.dy > 105 || (lb.dy > 45 && dt < 220)) { haptic('tick'); closeLB(); return; }
+      lb.dy = 0; lb.mode = 'none'; lbApply(true); return;
     }
-    if (lb.mode === 'swipeX') {
-      const thresh = dt < 220 ? 32 : 76;
-      if (lb.swipeX < -thresh && state.lbIdx < state.lbList.length - 1) { haptic('tick'); state.lbIdx++; loadLightboxImage(1); return; }
-      if (lb.swipeX > thresh && state.lbIdx > 0) { haptic('tick'); state.lbIdx--; loadLightboxImage(-1); return; }
-      lb.swipeX = 0; lb.mode = 'none'; lbApplyTransform(true); return;
+    if (lb.mode === 'sx') {
+      const th = dt < 220 ? 32 : 76;
+      if (lb.sx < -th && S.lbIdx < S.lbList.length - 1) { haptic('tick'); S.lbIdx++; loadLB(1); return; }
+      if (lb.sx > th && S.lbIdx > 0) { haptic('tick'); S.lbIdx--; loadLB(-1); return; }
+      lb.sx = 0; lb.mode = 'none'; lbApply(true); return;
     }
-    if (lb.scale < 1.06) lbResetZoom(true);
-    else {
-      lb.scale = Math.min(5.0, lb.scale);
-      const c = lbClampBounds(lb.tx, lb.ty, lb.scale);
-      lb.tx = c.tx; lb.ty = c.ty; lb.mode = 'none'; lbApplyTransform(true);
-    }
+    if (lb.s < 1.06) lbReset(true);
+    else { lb.s = Math.min(5, lb.s); const c = lbClamp(lb.tx, lb.ty, lb.s); lb.tx = c.tx; lb.ty = c.ty; lb.mode = 'none'; lbApply(true); }
   });
 
-  // ── Actions & Bindings ───────────────────────────────────
-  function reuseItem(item) {
-    if (!item) return;
-    const m = item.meta || {};
-    if (m.prompt) { $('promptInput').value = m.prompt; autoResizePrompt(); }
-    if (m.width && m.height) { state.width = m.width; state.height = m.height; }
-    if (m.steps) state.steps = m.steps;
-    if (m.seed) { state.seed = String(m.seed); $('seedInput').value = state.seed; }
-    setMode('gen'); closeLightbox(); switchTab('studio'); renderControls();
-    showToast('Đã nạp lại cấu hình');
+  // Actions
+  function attachItem(it) {
+    if (!it) return;
+    S.refPath = '/sdcard/Pictures/Qwen21_NPU/' + it.file;
+    S.refUrl = it.url; S.refName = it.file;
+    closeLB(); closeGal(); renderUI();
+    $('promptIn').focus();
+    toast('Đã đính kèm ảnh · Nhập yêu cầu sửa');
+  }
+  function reuseItem(it) {
+    if (!it) return;
+    const m = it.meta || {};
+    if (m.prompt) { $('promptIn').value = m.prompt; autoGrow(); }
+    if (m.width && m.height) { S.w = m.width; S.h = m.height; }
+    if (m.steps) S.steps = m.steps;
+    closeLB(); closeGal(); renderUI();
+    toast('Đã nạp lại prompt');
   }
 
-  function editItem(item) {
-    if (!item) return;
-    state.refImagePath = '/sdcard/Pictures/Qwen21_NPU/' + item.file;
-    state.refImageUrl = item.url; state.refImageName = item.file;
-    updateRefUi(); setMode('edit'); closeLightbox(); switchTab('studio'); renderControls();
-    showToast('Đã chọn ảnh để chỉnh sửa');
-  }
+  $('btnModel').onclick = () => openSheet('sheetModel');
+  $('btnSize').onclick = () => openSheet('sheetSize');
+  $('btnPresets').onclick = () => openSheet('sheetPresets');
+  $('btnDoneSize').onclick = () => closeSheets();
+  $('backdrop').onclick = () => closeSheets();
+  $('btnOpenGal').onclick = openGal;
+  $('btnCloseGal').onclick = closeGal;
+  $('btnRefreshGal').onclick = () => { haptic('tick'); refreshGallery(false); };
 
-  function setMode(mode) {
-    state.mode = mode;
-    $('refBar').classList.toggle('show', mode === 'edit');
-    renderControls();
-  }
+  $('btnGrantStorage').onclick = () => Bridge && Bridge.openStoragePermission();
+  $('btnIsland').onclick = () => Bridge && Bridge.openLiveUpdatesSettings();
+  $('btnDismissIsland').onclick = () => { S.islandDismissed = true; $('islandBanner').classList.remove('show'); };
+  $('tempTag').onclick = () => { if (S.tel && S.tel.liveUpdatesSupported) Bridge && Bridge.openLiveUpdatesSettings(); };
 
-  function updateRefUi() {
-    const thumb = $('refThumb');
-    if (state.refImageUrl) {
-      thumb.innerHTML = `<img src="${state.refImageUrl}" alt="Ref">`;
-      $('refName').textContent = state.refImageName || 'Ảnh đã chọn';
-      $('btnClearRef').style.display = 'inline-flex';
-    } else {
-      thumb.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>';
-      $('refName').textContent = 'Chọn ảnh gốc để chỉnh sửa';
-      $('btnClearRef').style.display = 'none';
-    }
-  }
+  $('btnAttach').onclick = () => { haptic('click'); Bridge && Bridge.pickReferenceImage(); };
+  $('btnRmAttach').onclick = () => { haptic('tick'); S.refPath = ''; S.refUrl = ''; S.refName = ''; renderUI(); };
 
-  function escapeHtml(s) {
-    return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  }
+  $('promptIn').addEventListener('input', () => { autoGrow(); renderUI(); });
 
-  $('navStudio').onclick = () => switchTab('studio');
-  $('navExplore').onclick = () => switchTab('explore');
-  $('navGallery').onclick = () => switchTab('gallery');
-  $('btnGoExplore').onclick = () => switchTab('explore');
-  $('sheetBackdrop').onclick = () => closeSheets();
-  $('btnCloseParams').onclick = () => closeSheets();
-  $('btnOpenModel').onclick = () => openSheet('sheetModel');
-  $('btnOpenParams').onclick = () => openSheet('sheetParams');
-
-  $('btnGrantStorage').onclick = () => { haptic('click'); Bridge && Bridge.openStoragePermission(); };
-  $('btnEnableIsland').onclick = () => { haptic('click'); Bridge && Bridge.openLiveUpdatesSettings(); };
-  $('islandBtn').onclick = () => { haptic('click'); Bridge && Bridge.openLiveUpdatesSettings(); };
-  $('btnDismissIsland').onclick = () => { state.islandDismissed = true; $('islandBanner').style.display = 'none'; };
-
-  $('chipMode').onclick = () => { haptic('tick'); setMode(state.mode === 'edit' ? 'gen' : 'edit'); };
-  $('btnPickRef').onclick = () => { haptic('click'); Bridge && Bridge.pickReferenceImage(); };
-  $('btnClearRef').onclick = () => {
-    haptic('tick');
-    state.refImagePath = ''; state.refImageUrl = ''; state.refImageName = '';
-    updateRefUi(); renderControls();
-  };
-
-  $('promptInput').addEventListener('input', () => { autoResizePrompt(); renderControls(); });
-  $('btnClearPrompt').onclick = () => { haptic('tick'); $('promptInput').value = ''; autoResizePrompt(); renderControls(); $('promptInput').focus(); };
-
-  document.querySelectorAll('#catRail .cat-chip').forEach(ch => {
-    ch.onclick = () => {
-      haptic('tick');
-      state.exploreCat = ch.dataset.cat;
-      document.querySelectorAll('#catRail .cat-chip').forEach(b => b.classList.toggle('active', b === ch));
-      renderChartList();
-    };
+  document.querySelectorAll('#resGrid .choice').forEach(b => {
+    b.onclick = () => { haptic('tick'); S.w = +b.dataset.w; S.h = +b.dataset.h; renderUI(); };
   });
-
-  document.querySelectorAll('#resGrid .sel-pill').forEach(btn => {
-    btn.onclick = () => { haptic('tick'); state.width = +btn.dataset.w; state.height = +btn.dataset.h; renderControls(); };
+  $('stepsRange').addEventListener('input', e => { S.steps = +e.target.value; $('stepsVal').textContent = S.steps + ' st'; renderUI(); });
+  document.querySelectorAll('#taylorGrid .choice').forEach(b => {
+    b.onclick = () => { haptic('tick'); S.taylor = +b.dataset.t; renderUI(); };
   });
-  $('stepsRange').addEventListener('input', (e) => { state.steps = +e.target.value; $('stepsVal').textContent = state.steps + ' st'; renderControls(); });
-  document.querySelectorAll('#taylorGrid .sel-pill').forEach(btn => {
-    btn.onclick = () => { haptic('tick'); state.taylorMode = +btn.dataset.t; renderControls(); };
-  });
-  $('seedInput').addEventListener('input', (e) => { state.seed = e.target.value.trim(); });
-  $('btnRandSeed').onclick = () => { haptic('tick'); state.seed = ''; $('seedInput').value = ''; showToast('Seed ngẫu nhiên'); };
-  $('togOptimize').onclick = () => { haptic('tick'); state.optimizePrompt = !state.optimizePrompt; renderControls(); };
-  $('togCascade').onclick = () => { haptic('tick'); state.cascade = !state.cascade; renderControls(); };
+  $('seedIn').addEventListener('input', e => { S.seed = e.target.value.trim(); });
+  $('btnRandSeed').onclick = () => { S.seed = ''; $('seedIn').value = ''; toast('Seed ngẫu nhiên'); };
 
-  $('btnGenerate').onclick = () => {
-    const prompt = $('promptInput').value.trim();
+  $('btnGo').onclick = () => {
+    const prompt = $('promptIn').value.trim();
     if (!prompt) return;
-    if (state.mode === 'edit' && !state.refImagePath) { showToast('Hãy chọn ảnh gốc trước'); return; }
     haptic('confirm');
-    const parsedSeed = state.seed !== '' && !isNaN(Number(state.seed)) ? Number(state.seed) : -1;
+    const parsedSeed = S.seed !== '' && !isNaN(Number(S.seed)) ? Number(S.seed) : -1;
     Bridge && Bridge.startGeneration(JSON.stringify({
-      prompt, negPrompt: '', modelId: state.modelId, dlaDir: state.dlaDir,
-      width: state.width, height: state.height, steps: state.steps,
-      cfg: state.cfg, shiftTerminal: state.shiftTerminal, boost: 100,
-      taylorMode: state.taylorMode, cascade: state.cascade, seed: parsedSeed,
-      refImagePath: state.mode === 'edit' ? state.refImagePath : '',
-      optimizePrompt: state.optimizePrompt
+      prompt, negPrompt: '', modelId: S.modelId, dlaDir: S.dlaDir,
+      width: S.w, height: S.h, steps: S.steps, cfg: S.cfg,
+      shiftTerminal: S.shiftTerminal, boost: 100, taylorMode: S.taylor,
+      cascade: false, seed: parsedSeed, refImagePath: S.refPath, optimizePrompt: false
     }));
   };
-
   $('btnCancel').onclick = () => { haptic('heavy'); Bridge && Bridge.cancelGeneration(); };
-  $('btnFilmLive').onclick = () => {
-    haptic('tick'); state.filmPinnedLive = true; state.filmSelectedStep = null;
-    if (state.gen.previewUrl) {
-      setStageImage(state.gen.previewUrl, false, true);
-      $('hudLeft').textContent = `DRAFT · STEP ${state.gen.previewStep || state.gen.step || 1}/${state.gen.totalSteps || state.steps}`;
-    }
-    if (state.gen.previewHistory) renderFilmstrip(state.gen.previewHistory);
+  $('btnLive').onclick = () => {
+    haptic('tick'); S.pinnedLive = true; S.selStep = null;
+    if (S.gen.previewUrl) { setStageImg(S.gen.previewUrl, false); $('draftBadge').textContent = `DRAFT S${S.gen.previewStep || S.gen.step || 1}/${S.gen.totalSteps || S.steps}`; }
+    if (S.gen.previewHistory) renderFilm(S.gen.previewHistory);
   };
 
-  const openLatestLightbox = () => {
-    if (state.gen.status === 'running' || !state.gallery.length) return;
-    haptic('tick'); openLightbox(state.gallery, 0);
-  };
-  $('stageImgA').onclick = openLatestLightbox;
-  $('stageImgB').onclick = openLatestLightbox;
-  $('btnResShare').onclick = () => { if (state.gallery[0]) { haptic('click'); Bridge && Bridge.shareImage(state.gallery[0].file); } };
-  $('btnResReuse').onclick = () => { if (state.gallery[0]) { haptic('click'); reuseItem(state.gallery[0]); } };
-  $('btnResEdit').onclick = () => { if (state.gallery[0]) { haptic('click'); editItem(state.gallery[0]); } };
+  const openCurLB = () => { if (S.gen.status !== 'running' && S.gallery.length) { haptic('tick'); openLB(S.gallery, 0); } };
+  $('imgA').onclick = openCurLB;
+  $('imgB').onclick = openCurLB;
+  $('btnShare').onclick = () => { if (S.gallery[0]) { haptic('click'); Bridge && Bridge.shareImage(S.gallery[0].file); } };
+  $('btnAttachCur').onclick = () => { if (S.gallery[0]) { haptic('click'); attachItem(S.gallery[0]); } };
+  $('btnReuse').onclick = () => { if (S.gallery[0]) { haptic('click'); reuseItem(S.gallery[0]); } };
 
-  $('btnCopyErr').onclick = () => { haptic('click'); Bridge && Bridge.copyText($('errLog').textContent); showToast('Đã sao chép log'); };
-  $('btnCloseErr').onclick = () => { $('errCard').classList.remove('show'); };
+  $('btnCopyErr').onclick = () => { Bridge && Bridge.copyText($('errPre').textContent); toast('Đã copy'); };
+  $('btnCloseErr').onclick = () => $('errBox').classList.remove('show');
 
-  $('btnRefreshGal').onclick = () => { haptic('tick'); refreshGallery(false); };
-  document.querySelectorAll('#galFilters .cat-chip').forEach(ch => {
-    ch.onclick = () => {
-      haptic('tick');
-      state.galFilter = ch.dataset.filter;
-      document.querySelectorAll('#galFilters .cat-chip').forEach(b => b.classList.toggle('active', b === ch));
-      renderGalleryGrid();
+  document.querySelectorAll('#galFilters .f-chip').forEach(c => {
+    c.onclick = () => {
+      haptic('tick'); S.galFilter = c.dataset.f;
+      document.querySelectorAll('#galFilters .f-chip').forEach(b => b.classList.toggle('active', b === c));
+      renderGalGrid();
     };
   });
 
-  $('lbClose').onclick = () => { haptic('tick'); closeLightbox(); };
-  $('lbInfo').onclick = () => openInfoSheet();
-  $('btnCopyMetaPrompt').onclick = () => {
-    const item = state.lbList[state.lbIdx];
-    const p = (item && item.meta && item.meta.prompt) || '';
-    if (p) { haptic('click'); Bridge && Bridge.copyText(p); showToast('Đã sao chép prompt'); }
-  };
-  $('lbShare').onclick = () => { const item = state.lbList[state.lbIdx]; if (item) { haptic('click'); Bridge && Bridge.shareImage(item.file); } };
-  $('lbReuse').onclick = () => { haptic('click'); reuseItem(state.lbList[state.lbIdx]); };
-  $('lbEdit').onclick = () => { haptic('click'); editItem(state.lbList[state.lbIdx]); };
-  $('lbCopy').onclick = () => {
-    const item = state.lbList[state.lbIdx];
-    haptic('click');
-    Bridge && Bridge.copyText((item && item.meta && item.meta.prompt) || (item && item.file) || '');
-    showToast('Đã sao chép prompt');
-  };
-  $('lbDelete').onclick = () => {
-    const item = state.lbList[state.lbIdx];
-    if (!item) return;
-    haptic('heavy');
-    Bridge && Bridge.deleteImage(item.file);
-    state.lbList.splice(state.lbIdx, 1);
-    refreshGallery(true);
-    showToast('Đã xoá ảnh');
-    if (!state.lbList.length) closeLightbox();
-    else { if (state.lbIdx >= state.lbList.length) state.lbIdx = state.lbList.length - 1; loadLightboxImage(0); }
+  $('lbClose').onclick = () => { haptic('tick'); closeLB(); };
+  $('lbInfo').onclick = openInfo;
+  $('btnCopyMeta').onclick = () => { const it = S.lbList[S.lbIdx]; const p = it && it.meta && it.meta.prompt; if (p) { Bridge && Bridge.copyText(p); toast('Đã copy prompt'); } };
+  $('lbShare').onclick = () => { const it = S.lbList[S.lbIdx]; if (it) Bridge && Bridge.shareImage(it.file); };
+  $('lbAttach').onclick = () => attachItem(S.lbList[S.lbIdx]);
+  $('lbReuse').onclick = () => reuseItem(S.lbList[S.lbIdx]);
+  $('lbCopy').onclick = () => { const it = S.lbList[S.lbIdx]; if (it) { Bridge && Bridge.copyText((it.meta && it.meta.prompt) || it.file); toast('Đã copy'); } };
+  $('lbDel').onclick = () => {
+    const it = S.lbList[S.lbIdx]; if (!it) return;
+    haptic('heavy'); Bridge && Bridge.deleteImage(it.file);
+    S.lbList.splice(S.lbIdx, 1); refreshGallery(true); toast('Đã xoá ảnh');
+    if (!S.lbList.length) closeLB();
+    else { if (S.lbIdx >= S.lbList.length) S.lbIdx = S.lbList.length - 1; loadLB(0); }
   };
 
-  window.onTelemetry = (t) => { if (t) renderTelemetry(t); };
-  window.onGenState = (g) => { if (g) renderGenState(g); };
-  window.onRefPicked = (res) => {
-    if (!res) return;
-    state.refImagePath = res.path || ''; state.refImageUrl = res.url || ''; state.refImageName = res.name || 'ref.png';
-    updateRefUi(); setMode('edit'); renderControls(); showToast('Đã chọn ảnh gốc');
+  window.onTelemetry = t => { if (t) renderTelemetry(t); };
+  window.onGenState = g => { if (g) renderGen(g); };
+  window.onRefPicked = r => {
+    if (!r) return;
+    S.refPath = r.path || ''; S.refUrl = r.url || ''; S.refName = r.name || 'Ảnh đính kèm';
+    renderUI(); toast('Đã đính kèm ảnh');
   };
   window.handleBackPress = () => {
-    if (state.openSheet) { closeSheets(); return true; }
-    if (state.lbOpen) { closeLightbox(); return true; }
-    if (state.tab !== 'studio') { switchTab('studio'); return true; }
+    if (S.openSheet) { closeSheets(); return true; }
+    if (S.lbOpen) { closeLB(); return true; }
+    if (S.galOpen) { closeGal(); return true; }
     return false;
   };
 
-  renderExplore();
+  renderPresets();
   try {
     if (Bridge) {
       renderTelemetry(JSON.parse(Bridge.getSystemState()));
       refreshGallery(true);
-      renderGenState(JSON.parse(Bridge.getGenState()));
-    } else {
-      renderControls();
-    }
-  } catch (_) {
-    renderControls();
-  }
+      renderGen(JSON.parse(Bridge.getGenState()));
+    } else renderUI();
+  } catch (_) { renderUI(); }
 })();
 </script>
 </body>

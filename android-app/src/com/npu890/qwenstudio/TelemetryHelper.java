@@ -96,15 +96,21 @@ public class TelemetryHelper {
         sLastHasStorage = hasStorage;
 
         JSONArray models = new JSONArray();
-        addModelIfPresent(models, "ultra8", "Ultra 8-Step",
-                "Quad-Core MDLA 5.5 · Chi tiết & giải phẫu tốt nhất · 8st",
-                MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0);
-        addModelIfPresent(models, "turbo4", "Fast 4-Step",
-                "Quad-Core MDLA 5.5 · Tạo nhanh ~42s · 4st",
-                MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0);
-        addModelIfPresent(models, "base", "Studio Base",
-                "Undistilled Q8_0 · 25-35 steps · CFG 5.0",
-                MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02);
+        addModelIfPresent(models, "i4_fast3", "INT4 Siêu Tốc · Mát",
+                "Hybrid Smooth-INT4 (5.1GB, 25.3dB) · Nhanh & mát nhất · 3st",
+                MODEL_BASE_DIR + "/dla_1152_i4_turbo", 3, 1.0, 0.0, 2);
+        addModelIfPresent(models, "i4_turbo", "INT4 Cân Bằng · 4st",
+                "Hybrid Smooth-INT4 (5.1GB, 27.0dB) · Nét gần như INT8 · 4st",
+                MODEL_BASE_DIR + "/dla_1152_i4_turbo", 4, 1.0, 0.0, 1);
+        addModelIfPresent(models, "turbo4", "INT8 Nhanh 4-Step",
+                "Full INT8 4×MDLA (6.5GB) · Mịn & cân bằng · 4st",
+                MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0, 1);
+        addModelIfPresent(models, "ultra8", "INT8 Nét 8-Step (1K)",
+                "Full INT8 4×MDLA (6.5GB) · Chi tiết & 1K đẹp nhất · 8st",
+                MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0, 1);
+        addModelIfPresent(models, "base", "Studio Base (CFG 5)",
+                "Undistilled Q8_0 · 25–35 bước · Chất lượng gốc",
+                MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02, 0);
         sCachedModels = models;
 
         int maxAttnS = 0;
@@ -156,7 +162,7 @@ public class TelemetryHelper {
     }
 
     private static void addModelIfPresent(JSONArray arr, String id, String label, String desc,
-                                          String dlaDir, int defSteps, double defCfg, double shiftTerminal) {
+                                          String dlaDir, int defSteps, double defCfg, double shiftTerminal, int defTaylor) {
         try {
             boolean ready = new File(dlaDir, "manifest.bin").exists();
             JSONObject m = new JSONObject();
@@ -167,6 +173,7 @@ public class TelemetryHelper {
             m.put("defaultSteps", defSteps);
             m.put("defaultCfg", defCfg);
             m.put("shiftTerminal", shiftTerminal);
+            m.put("defaultTaylor", defTaylor);
             m.put("ready", ready);
             arr.put(m);
         } catch (Throwable ignored) {}

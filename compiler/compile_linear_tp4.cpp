@@ -46,8 +46,8 @@ int main(int argc, char** argv) {
     uint32_t dx[2] = {S, Cin}, dw[2] = {Cout, Cin}, db[1] = {Cout}, dy[2] = {S, Cout};
     NeuronOperandType tx = { NEURON_TENSOR_QUANT8_ASYMM_SIGNED, 2, dx, 1.0f / 127.0f, 0 };
     NeuronOperandType tw = (bits == 8)
-        ? NeuronOperandType{ NEURON_TENSOR_QUANT8_SYMM_PER_CHANNEL,        2, dw, 0.0f, 0 }
-        : NeuronOperandType{ NEURON_TENSOR_QUANT4_ASYMM_SIGNED_PER_CHANNEL, 2, dw, 0.0f, 0 };
+        ? NeuronOperandType{ NEURON_TENSOR_QUANT8_SYMM_PER_CHANNEL,     2, dw, 0.0f, 0 }
+        : NeuronOperandType{ NEURON_EXT_TENSOR_QUANT4_SYMM_PER_CHANNEL, 2, dw, 0.0f, 0 };
     NeuronOperandType tb = { NEURON_TENSOR_INT32, 1, db, 0.0f, 0 };
     NeuronOperandType ti = { NEURON_INT32, 0, nullptr, 0.0f, 0 };
     NeuronOperandType ty = { NEURON_TENSOR_QUANT16_SYMM, 2, dy, s_out, 0 };
@@ -58,14 +58,9 @@ int main(int argc, char** argv) {
     CHECK(NeuronModel_addOperand(m, &ti)); // 3
     CHECK(NeuronModel_addOperand(m, &ty)); // 4
 
-    std::vector<int32_t> zps(Cout, 0), bias(Cout, 0);
-    if (bits == 8) {
-        NeuronSymmPerChannelQuantParams qp = { 0, Cout, scales.data() };
-        CHECK(NeuronModel_setOperandSymmPerChannelQuantParams(m, 1, &qp));
-    } else {
-        NeuronPerChannelQuantParams qp = { 0, Cout, scales.data(), Cout, zps.data() };
-        CHECK(NeuronModel_setOperandPerChannelQuantParams(m, 1, &qp));
-    }
+    std::vector<int32_t> bias(Cout, 0);
+    NeuronSymmPerChannelQuantParams qp = { 0, Cout, scales.data() };
+    CHECK(NeuronModel_setOperandSymmPerChannelQuantParams(m, 1, &qp));
     CHECK(NeuronModel_setOperandValue(m, 1, wq.data(), wq.size()));
     CHECK(NeuronModel_setOperandValue(m, 2, bias.data(), (size_t)Cout * 4));
     int32_t fuse = 0;
