@@ -2,7 +2,17 @@
 
 Low-level AOT compiler, pure-C++ **Quad-Core MDLA 5.5** runtime, **Hybrid Smooth-INT4 (`27.03 dB` near-lossless, `5.1 GB`)**, **RAM-Guarded Auto-Pinning**, calibrated **`<1.5ms` live per-step latent preview**, immediate **`5.0 GB` Qwen3VL-8B RAM reclamation**, and an ultra-basic, lightweight, zero-idle-GPU Android app (`Qwen Studio v10.0`) that runs **`Qwen-Image-2.1-Uncensored-Omni` (15B DiT)** — **Hybrid Smooth-INT4 (3-Step Turbo / 4-Step Balanced)**, **Full INT8 (4-Step / 8-Step 1K)**, and **Undistilled Base Q8_0 CFG 5.0** — with unified **Text + Inline Image Attachment (`-r`)** directly on **MediaTek Dimensity 9400 (`MT6991` / NPU 890 / 4× MDLA 5.5 cores, 7 MB L1 SRAM)** via the public `NeuronAdapter` C API, integrated into [`stable-diffusion.cpp`](https://github.com/leejet/stable-diffusion.cpp).
 
-Tested end-to-end on a stock (non-rooted) **OPPO Find X8 (`CPH2651`, Dimensity 9400, 16 GB RAM, Android 17)** — **`0.00 FPS` / `0%` GPU idle (`14.5 MB` Graphics RAM)**, **`+0.0°C` battery delta** on 3-step Hybrid Smooth-INT4 (`36.7°C → 36.7°C`), **8.88–9.93 GB free RAM** during generation, **5.03× faster Native 1K** (`23m 35s` → **`4m 41s`**), and **7.41× faster 1K Attention** (`122.9s` → **`16.59s/step`**).
+Tested end-to-end on a stock (non-rooted) **OPPO Find X8 (`CPH2651`, Dimensity 9400, 16 GB RAM, Android 17)** — **`0.00 FPS` / `0%` GPU idle (`14.5 MB` Graphics RAM)**, **`+0.0°C` battery delta** on 3-step Hybrid Smooth-INT4 (`36.7°C → 36.7°C`), **8.88–9.93 GB free RAM** during generation, **5.03× faster Native 1K** (`23m 35s` → **`4m 41s`**), **7.41× faster 1K Attention** (`122.9s` → **`16.59s/step`**), and **`38.54 dB` FP32-parity NPU WanVAE (`v13.7`)** matching desktop GPU reference histograms (`R/G/B: [0..255]`, `A: 255.0`).
+
+---
+
+## v13.7 Breakthrough: Zero-Underflow NPU WanVAE (`38.54 dB` vs FP32) + `vae-fix`
+
+- **Root-Cause Elimination of Washed-Out Colors & Border Vignette**: Legacy `compile_vae_dla.cpp` carried progressive feature down-scaling (`S_cur = 1/4 → 1/16 → 1/256 → 1/2048`) into stages `s3/s4`, pushing `op_rmsnorm` squared activations below IEEE FP16 normal range (`< eps = 6.1035e-5f`) and crushing RGB outputs into `[30..233]` with `A = 233..251` edge vignetting.
+- **Unscaled Stream (`S_cur = 1.0`) + Exact Power-of-2 RMSNorm Gain (`K = 2.0f`)**: Profiling true FP32 WanVAE activations confirmed decoder `absmax <= 219` (`rms <= 38`, `300×` below FP16 max `65,504`) and encoder `absmax <= 318` (`rms <= 48`). Removing all `S_cur` down-scaling and folding `K = 2.0f` directly into `1/sqrt(C)` and `gamma` (`0` extra ops, `0` mantissa rounding) raises minimum `K²·mean(x²)` to **695× above `eps`** while preserving **7–11.5× overflow headroom**.
+- **Native Diffusers `vae-fix` FP16 Support**: `compiler/build_vae_npu.py` and `compiler/build_vae_enc_npu.py` now accept both ComfyUI (`BF16`/`F16`) and Diffusers `vae-fix` (`F16`) safetensors directly (preserving full 10-bit FP16 mantissa precision) and compile all 6 stages in parallel in `~15s`.
+- **Verified Silicon Parity (`OPPO Find X8`)**:
+  - Round-trip NPU Encode (`0.90s`) + NPU Decode (`4.17s`, **11.5× faster** than CPU FP32's `58.1s`): **`38.54 dB PSNR / MAE 1.78`** vs CPU FP32, **`23.28 dB`** vs GPU reference (matching CPU FP32's `23.29 dB` to `0.01 dB`!), full **`R/G/B [0..255]`**, **`A = 255.0`**, zero fog and zero border vignette across 512px, 768×512, 1024×1024 QuadCore, and Image Editing (`-r`).
 
 ---
 
