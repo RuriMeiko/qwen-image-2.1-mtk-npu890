@@ -25,6 +25,7 @@ public class TelemetryHelper {
     private static volatile int sCachedMaxAttnS = 0;
     private static volatile boolean sCachedHasVae = false;
     private static volatile boolean sCachedHasVae576 = false;
+    private static volatile boolean sCachedHasNativeStage1 = false;
     private static volatile boolean sLastHasStorage = false;
 
     public static double getBatteryTempC(Context ctx) {
@@ -96,22 +97,25 @@ public class TelemetryHelper {
         sLastHasStorage = hasStorage;
 
         JSONArray models = new JSONArray();
-        addModelIfPresent(models, "i4_fast3", "INT4 Siêu Tốc · Mát",
-                "Hybrid Smooth-INT4 (5.1GB, 25.3dB) · Nhanh & mát nhất · 3st",
-                MODEL_BASE_DIR + "/dla_1152_i4_turbo", 3, 1.0, 0.0, 2);
-        addModelIfPresent(models, "i4_turbo", "INT4 Cân Bằng · 4st",
-                "Hybrid Smooth-INT4 (5.1GB, 27.0dB) · Nét gần như INT8 · 4st",
-                MODEL_BASE_DIR + "/dla_1152_i4_turbo", 4, 1.0, 0.0, 1);
-        addModelIfPresent(models, "turbo4", "INT8 Nhanh 4-Step",
-                "Full INT8 4×MDLA (6.5GB) · Mịn & cân bằng · 4st",
-                MODEL_BASE_DIR + "/dla_1152_i8", 4, 1.0, 0.0, 1);
-        addModelIfPresent(models, "ultra8", "INT8 Nét 8-Step (1K)",
-                "Full INT8 4×MDLA (6.5GB) · Chi tiết & 1K đẹp nhất · 8st",
-                MODEL_BASE_DIR + "/dla_1152_i8_8step", 8, 1.0, 0.0, 1);
-        addModelIfPresent(models, "base", "Studio Base (CFG 5)",
-                "Undistilled Q8_0 · 25–35 bước · Chất lượng gốc",
-                MODEL_BASE_DIR + "/dla_1152_i8_base", 25, 5.0, 0.02, 0);
+        addModelIfPresent(models, "pro_fast3", "Pro INT8 · Nhanh",
+                "100% INT8 Studio (5/5 NPU) · ~38s mới / ~31s cache · 3 bước",
+                MODEL_BASE_DIR + "/dla_1152_v13_pro", 3, 1.0, 0.0, 2);
+        addModelIfPresent(models, "pro_std4", "Pro INT8 · Chuẩn",
+                "100% INT8 Studio (5/5 NPU) · Chi tiết cao & 1K đẹp nhất · 4 bước",
+                MODEL_BASE_DIR + "/dla_1152_v13_pro", 4, 1.0, 0.0, 1);
+        addModelIfPresent(models, "pro_exact4", "Pro INT8 · Gốc",
+                "100% INT8 Studio · Đủ 32×4 lớp không bỏ qua · Nét tối đa",
+                MODEL_BASE_DIR + "/dla_1152_v13_pro", 4, 1.0, 0.0, 0);
+        if (new File(MODEL_BASE_DIR + "/dla_1152_i8_fused/manifest.bin").exists()) {
+            addModelIfPresent(models, "v12_fused", "INT8 v12.4 (16A8W)",
+                    "Bản v12.4 16A8W-down gốc · 4 bước",
+                    MODEL_BASE_DIR + "/dla_1152_i8_fused", 4, 1.0, 0.0, 1);
+        }
         sCachedModels = models;
+
+        sCachedHasNativeStage1 = new File(MODEL_BASE_DIR + "/llm_dla/manifest.bin").exists() &&
+                                 new File(MODEL_BASE_DIR + "/vit_dla/manifest.bin").exists() &&
+                                 new File(MODEL_BASE_DIR + "/vae_enc_dla/enc_e0.dla").exists();
 
         int maxAttnS = 0;
         if (new File(MODEL_BASE_DIR + "/attn_dla/attn_1152.dla").exists() ||
@@ -157,6 +161,7 @@ public class TelemetryHelper {
             o.put("maxAttnS", sCachedMaxAttnS);
             o.put("hasVae", sCachedHasVae);
             o.put("hasVae576", sCachedHasVae576);
+            o.put("hasNativeStage1", sCachedHasNativeStage1);
         } catch (Throwable ignored) {}
         return o;
     }

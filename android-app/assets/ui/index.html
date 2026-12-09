@@ -830,7 +830,7 @@
         <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#qg)"/>
       </svg>
       <button class="model-trigger" id="btnModel">
-        <span id="modelLabel">INT4 · 3st</span>
+        <span id="modelLabel">Pro · 3st</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
     </div>
@@ -951,6 +951,10 @@
         <span id="sizeLabel" style="font-variant-numeric:tabular-nums">512px · 3 bước</span>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
+      <button class="tool-pill" id="btnCool" title="Chế độ Mát & Mượt chừa nhân lớn cho ColorOS 120Hz">
+        <span id="coolDot" class="dot" style="width:6px;height:6px"></span>
+        <span id="coolLabel">Mát &amp; Mượt</span>
+      </button>
       <button class="tool-pill" id="btnPresets">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
         <span>Mẫu sẵn</span>
@@ -1027,6 +1031,12 @@
   <div class="range-box">
     <input type="range" id="stepsRange" min="3" max="35" step="1" value="4">
     <span class="range-val mono" id="stepsVal">4 st</span>
+  </div>
+
+  <div class="sec-lbl">Hiệu năng &amp; Nhiệt độ</div>
+  <div class="grid-2" id="coolGrid">
+    <button class="choice active" data-cool="1">Mát &amp; Mượt OS (Khuyên dùng)</button>
+    <button class="choice" data-cool="0">Tối đa tốc độ (Turbo)</button>
   </div>
 
   <div class="sec-lbl">Tăng tốc TaylorSeer</div>
@@ -1115,21 +1125,21 @@
   const $ = (id) => document.getElementById(id);
 
   const PRESETS = [
-    { name: 'Mèo nắng sớm', sub: '512×512 · 3 bước · Siêu nhanh & mát', w: 512, h: 512, st: 3, m: 'i4_fast3',
+    { name: 'Áo dài Hồ Hoàn Kiếm', sub: '512×512 · 3 bước · 100% INT8 Studio', w: 512, h: 512, st: 3, m: 'pro_fast3',
+      p: 'A Vietnamese woman in white ao dai holding lotus flowers by Hoan Kiem lake at sunrise, soft golden sunlight, photorealistic, high detail' },
+    { name: 'Mèo nắng sớm', sub: '512×512 · 3 bước · Siêu nhanh & nét', w: 512, h: 512, st: 3, m: 'pro_fast3',
       p: 'A fluffy orange tabby cat resting on a sunlit oak windowsill, warm morning rays, photorealistic, sharp focus' },
-    { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'i4_turbo',
+    { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'pro_std4',
       p: 'Editorial golden hour portrait of a young East Asian woman near a cafe window, soft warm sunlight, natural skin texture, Leica 35mm f/1.4 bokeh, photorealistic' },
-    { name: 'Anime Ghibli mùa hè', sub: '768×512 · 4 bước · Màu nước trong trẻo', w: 768, h: 512, st: 4, m: 'i4_turbo',
+    { name: 'Anime Ghibli mùa hè', sub: '768×512 · 4 bước · Màu nước trong trẻo', w: 768, h: 512, st: 4, m: 'pro_std4',
       p: 'Hand-painted anime film still of a quiet Japanese seaside train station in summer, towering cumulus clouds over sparkling ocean, Studio Ghibli aesthetic, crisp details' },
-    { name: 'Tokyo đêm mưa (1K)', sub: '1024×1024 · 8 bước · Chi tiết cao', w: 1024, h: 1024, st: 8, m: 'ultra8',
+    { name: 'Áo dài 1K HD', sub: '1024×1024 · 4 bước · 100% INT8 1K Native', w: 1024, h: 1024, st: 4, m: 'pro_std4',
+      p: 'A Vietnamese woman in white ao dai holding lotus flowers by Hoan Kiem lake at sunrise, soft golden sunlight, photorealistic, high detail' },
+    { name: 'Tokyo đêm mưa (1K)', sub: '1024×1024 · 4 bước · Phản chiếu neon', w: 1024, h: 1024, st: 4, m: 'pro_std4',
       p: 'Cinematic street photo of a young woman holding a clear umbrella in a neon-lit rain-soaked Tokyo alley at night, vibrant wet asphalt reflections, 35mm film photography, sharp focus' },
-    { name: 'Sài Gòn hoàng hôn', sub: '768×512 · 4 bước · Phim 35mm ấm áp', w: 768, h: 512, st: 4, m: 'i4_turbo',
+    { name: 'Sài Gòn hoàng hôn', sub: '768×512 · 4 bước · Phim 35mm ấm áp', w: 768, h: 512, st: 4, m: 'pro_std4',
       p: 'Warm golden sunset over a lively Saigon street corner cafe with vintage yellow colonial balconies, atmospheric sunbeams through tropical trees, 35mm documentary photography' },
-    { name: 'Sản phẩm Studio', sub: '512×512 · 4 bước · Ánh sáng viền', w: 512, h: 512, st: 4, m: 'i4_turbo',
-      p: 'Luxury commercial studio product photography of matte black wireless headphones on dark basalt stone, crisp rim lighting, ultra sharp 85mm macro' },
-    { name: 'Kiến trúc Nhật tối giản', sub: '512×768 · 4 bước · Bê tông & gỗ', w: 512, h: 768, st: 4, m: 'i4_turbo',
-      p: 'Minimalist Japanese architectural concrete and cedar pavilion beside a misty mountain lake at dawn, clean lines, soft overcast light reflecting on water' },
-    { name: 'Chỉnh sửa ảnh (đổi nền/ánh sáng)', sub: 'Đính kèm ảnh trước rồi dùng mẫu này', w: 512, h: 512, st: 4, m: 'i4_turbo',
+    { name: 'Chỉnh sửa ảnh (đổi màu/nền)', sub: 'Đính kèm ảnh trước rồi dùng mẫu này', w: 512, h: 512, st: 4, m: 'pro_std4',
       p: 'Keep the exact subject and face, place them in golden hour sunset lighting at a cozy Parisian outdoor cafe, natural depth of field, photorealistic' }
   ];
 
@@ -1140,9 +1150,9 @@
     galFilter: 'all',
     galOpen: false,
     islandDismissed: false,
-    modelId: 'i4_fast3',
-    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_i4_turbo',
-    w: 512, h: 512, steps: 3, cfg: 1.0, shiftTerminal: 0.0, taylor: 2, seed: '',
+    modelId: 'pro_fast3',
+    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_v13_pro',
+    w: 512, h: 512, steps: 3, cfg: 1.0, shiftTerminal: 0.0, taylor: 2, coolMode: true, seed: '',
     refPath: '', refUrl: '', refName: '',
     activeFile: null,
     buf: 'A', curUrl: '', pinnedLive: true, selStep: null, lastPrevCnt: 0,
@@ -1216,19 +1226,20 @@
   }
 
   const SHORT_LABELS = {
-    i4_fast3: 'INT4 · 3st',
-    i4_turbo: 'INT4 · 4st',
-    turbo4:   'INT8 · 4st',
-    ultra8:   'INT8 · 8st',
-    base:     'Studio Base'
+    pro_fast3:  'Pro · 3st',
+    pro_std4:   'Pro · 4st',
+    pro_exact4: 'Pro · Gốc',
+    v12_fused:  'v12.4 · 4st'
   };
 
   function renderUI() {
     const models = (S.tel && S.tel.models) || [];
     const cur = models.find(m => m.id === S.modelId);
-    $('modelLabel').textContent = SHORT_LABELS[S.modelId] || (cur ? cur.label : 'Qwen 2.1');
+    $('modelLabel').textContent = SHORT_LABELS[S.modelId] || (cur ? cur.label : 'Pro · 3st');
     const res = S.w === S.h ? `${S.w}px` : `${S.w}×${S.h}`;
     $('sizeLabel').textContent = `${res} · ${S.steps} bước`;
+    $('coolLabel').textContent = S.coolMode ? 'Mát & Mượt' : 'Tối đa';
+    $('coolDot').className = 'dot' + (S.coolMode ? '' : ' warn');
 
     const hasImg = !!S.refPath;
     $('btnAttach').classList.toggle('has-img', hasImg);
@@ -1249,6 +1260,9 @@
     });
     $('stepsRange').value = S.steps;
     $('stepsVal').textContent = S.steps + ' st';
+    document.querySelectorAll('#coolGrid .choice').forEach(b => {
+      b.classList.toggle('active', (+b.dataset.cool === 1) === S.coolMode);
+    });
     document.querySelectorAll('#taylorGrid .choice').forEach(b => {
       b.classList.toggle('active', +b.dataset.t === S.taylor);
     });
@@ -1284,7 +1298,7 @@
     models.forEach(m => {
       const row = document.createElement('div');
       row.className = 'opt-row' + (m.id === S.modelId ? ' selected' : '') + (!m.ready ? ' disabled' : '');
-      const badge = !m.ready ? 'Chưa cài' : (m.id.startsWith('i4_') ? `INT4 · ${m.defaultSteps}st` : (m.id === 'base' ? 'BASE' : `INT8 · ${m.defaultSteps}st`));
+      const badge = !m.ready ? 'Chưa cài' : `INT8 · ${m.defaultSteps}st`;
       row.innerHTML = `
         <div>
           <div class="opt-name">${esc(m.label)}</div>
@@ -1683,6 +1697,12 @@
 
   $('btnModel').onclick = () => openSheet('sheetModel');
   $('btnSize').onclick = () => openSheet('sheetSize');
+  $('btnCool').onclick = () => {
+    haptic('click');
+    S.coolMode = !S.coolMode;
+    renderUI();
+    toast(S.coolMode ? 'Mát & Mượt OS (ưu tiên 120Hz)' : 'Tối đa tốc độ (Turbo)');
+  };
   $('btnPresets').onclick = () => openSheet('sheetPresets');
   $('btnDoneSize').onclick = () => closeSheets();
   $('backdrop').onclick = () => closeSheets();
@@ -1704,6 +1724,9 @@
     b.onclick = () => { haptic('tick'); S.w = +b.dataset.w; S.h = +b.dataset.h; renderUI(); };
   });
   $('stepsRange').addEventListener('input', e => { S.steps = +e.target.value; $('stepsVal').textContent = S.steps + ' st'; renderUI(); });
+  document.querySelectorAll('#coolGrid .choice').forEach(b => {
+    b.onclick = () => { haptic('tick'); S.coolMode = (+b.dataset.cool === 1); renderUI(); };
+  });
   document.querySelectorAll('#taylorGrid .choice').forEach(b => {
     b.onclick = () => { haptic('tick'); S.taylor = +b.dataset.t; renderUI(); };
   });
@@ -1718,8 +1741,8 @@
     Bridge && Bridge.startGeneration(JSON.stringify({
       prompt, negPrompt: '', modelId: S.modelId, dlaDir: S.dlaDir,
       width: S.w, height: S.h, steps: S.steps, cfg: S.cfg,
-      shiftTerminal: S.shiftTerminal, boost: 100, taylorMode: S.taylor,
-      cascade: false, seed: parsedSeed, refImagePath: S.refPath, optimizePrompt: false
+      shiftTerminal: S.shiftTerminal, coolMode: S.coolMode, boost: S.coolMode ? 88 : 100,
+      taylorMode: S.taylor, cascade: false, seed: parsedSeed, refImagePath: S.refPath, optimizePrompt: false
     }));
   };
   $('btnCancel').onclick = () => { haptic('heavy'); Bridge && Bridge.cancelGeneration(); };

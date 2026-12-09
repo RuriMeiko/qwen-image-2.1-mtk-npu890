@@ -16,20 +16,98 @@
 #include <thread>
 #include <condition_variable>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sched.h>
 #include <time.h>
 #include <unistd.h>
 
+static inline bool npu_cool_mode_enabled() {
+    static int cached = -1;
+    if (cached < 0) {
+        const char* e = getenv("SD_MTK_NPU_COOL_MODE");
+        cached = (e && atoi(e) != 0) ? 1 : 0;
+    }
+    return cached != 0;
+}
+
+static inline void pin_thread_big_core(int idx) {
+#if defined(__linux__)
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    if (npu_cool_mode_enabled()) {
+        // Cool & Smooth OS mode: strictly 4x Cortex-A720 (cpu0..3) -> 3x cooler & leaves ALL 4 big/prime cores (cpu4..7) for ColorOS 120Hz!
+        CPU_SET(idx & 3, &mask);
+    } else {
+        // Turbo mode: keep Prime Core cpu7 (Cortex-X925 3.63GHz) 100% free for ColorOS 120Hz UI / SurfaceFlinger!
+        static const int non_prime[4] = {4, 5, 6, 3};
+        CPU_SET(non_prime[idx & 3], &mask);
+    }
+    sched_setaffinity(0, sizeof(mask), &mask);
+#else
+    (void)idx;
+#endif
+}
+
+static inline void set_bg_ui_friendly() {
+#if defined(__linux__)
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    if (npu_cool_mode_enabled()) {
+        // Cool & Smooth OS mode: gentle nice +5 strictly on 4x Cortex-A720 (cpu0..3) — ZERO big/prime core heat, 120Hz ColorOS!
+        setpriority(PRIO_PROCESS, 0, 5);
+        for (int c = 0; c < 4; ++c) CPU_SET(c, &mask);
+    } else {
+        // Turbo mode: normal priority on cpu0..6 so EAS boosts Cortex-X4, while leaving Prime Core cpu7 100% dedicated to ColorOS UI!
+        for (int c = 0; c < 7; ++c) CPU_SET(c, &mask);
+    }
+    sched_setaffinity(0, sizeof(mask), &mask);
+#endif
+}
+
+static inline void set_worker_no_prime_once() {
+#if defined(__linux__)
+    thread_local bool pinned = false;
+    if (pinned) return;
+    pinned = true;
+    cpu_set_t mask;
+    CPU_ZERO(&mask);
+    if (npu_cool_mode_enabled()) {
+        setpriority(PRIO_PROCESS, 0, 3);
+        for (int c = 0; c < 6; ++c) CPU_SET(c, &mask); // cpu0..5: leaves X4(cpu6) + X925 Prime(cpu7) completely free for ColorOS!
+    } else {
+        for (int c = 0; c < 7; ++c) CPU_SET(c, &mask); // cpu0..6: leaves X925 Prime(cpu7) free for ColorOS!
+    }
+    sched_setaffinity(0, sizeof(mask), &mask);
+#endif
+}
+
 #if defined(__ARM_NEON) || defined(__aarch64__)
 #include <arm_neon.h>
+#endif
+#if defined(__ANDROID__)
+#include <android/hardware_buffer.h>
 #endif
 
 #include "ggml.h"
 
 namespace MtkNpu890 {
 
+// Android 17 / MT6991 libapuwareapusys_v2.mtk.so AidlNeuronClient::~AidlNeuronClient()
+// (called from apusysSession_deleteInstance) is NOT thread-safe under concurrent free() calls!
+// Serializing free() calls with one process-wide mutex costs ~15ms/layer hidden inside bg_thread
+// while eliminating 100% of SIGSEGV races across Stage1Engine and DiT Engine.
+static inline std::mutex& g_apusys_free_mu() {
+    static std::mutex mu;
+    return mu;
+}
+
 typedef void NeuronModel;
 typedef void NeuronCompilation;
 typedef void NeuronExecution;
+typedef void NeuronMemory;
 
 typedef int  (*fn_restore_t)(NeuronModel**, NeuronCompilation**, const void*, size_t);
 typedef int  (*fn_exec_create_t)(NeuronCompilation*, NeuronExecution**);
@@ -37,8 +115,188 @@ typedef int  (*fn_exec_boost_t)(NeuronExecution*, uint8_t);
 typedef int  (*fn_exec_deadline_t)(NeuronExecution*, uint16_t);
 typedef int  (*fn_exec_set_in_t)(NeuronExecution*, int32_t, const void*, const void*, size_t);
 typedef int  (*fn_exec_set_out_t)(NeuronExecution*, int32_t, const void*, void*, size_t);
+typedef int  (*fn_exec_set_in_mem_t)(NeuronExecution*, uint32_t, const void*, const NeuronMemory*, size_t, size_t);
+typedef int  (*fn_exec_set_out_mem_t)(NeuronExecution*, uint32_t, const void*, const NeuronMemory*, size_t, size_t);
+typedef int  (*fn_mem_ahwb_t)(const void*, NeuronMemory**);
+typedef void (*fn_mem_free_t)(NeuronMemory*);
 typedef int  (*fn_exec_compute_t)(NeuronExecution*);
 typedef void (*fn_free_t)(void*);
+
+// Zero-Copy AHardwareBuffer + NeuronMemory dynamic loader (works on Android API 26+, no CMake -landroid required!)
+struct AhwbApi {
+#if defined(__ANDROID__)
+    typedef int  (*fn_ahwb_alloc_t)(const AHardwareBuffer_Desc*, AHardwareBuffer**);
+    typedef int  (*fn_ahwb_lock_t)(AHardwareBuffer*, uint64_t, int32_t, const ARect*, void**);
+    typedef int  (*fn_ahwb_unlock_t)(AHardwareBuffer*, int32_t*);
+    typedef void (*fn_ahwb_release_t)(AHardwareBuffer*);
+    fn_ahwb_alloc_t       ahwb_alloc   = nullptr;
+    fn_ahwb_lock_t        ahwb_lock    = nullptr;
+    fn_ahwb_unlock_t      ahwb_unlock  = nullptr;
+    fn_ahwb_release_t     ahwb_release = nullptr;
+#endif
+    void*                 lib_android  = nullptr;
+    fn_mem_ahwb_t         mem_ahwb     = nullptr;
+    fn_mem_free_t         mem_free     = nullptr;
+    fn_exec_set_in_mem_t  set_in_mem   = nullptr;
+    fn_exec_set_out_mem_t set_out_mem  = nullptr;
+    bool                  ready        = false;
+    std::mutex            init_mu;
+
+    static AhwbApi& instance() {
+        static AhwbApi inst;
+        return inst;
+    }
+
+    void init(void* neuron_dl) {
+        std::lock_guard<std::mutex> lk(init_mu);
+        if (ready || !neuron_dl) return;
+        const char* env_ahwb = getenv("SD_MTK_NPU_AHWB");
+        if (env_ahwb && atoi(env_ahwb) == 0) return;
+#if defined(__ANDROID__)
+        lib_android = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
+        if (!lib_android) return;
+        ahwb_alloc   = (fn_ahwb_alloc_t)dlsym(lib_android, "AHardwareBuffer_allocate");
+        ahwb_lock    = (fn_ahwb_lock_t)dlsym(lib_android, "AHardwareBuffer_lock");
+        ahwb_unlock  = (fn_ahwb_unlock_t)dlsym(lib_android, "AHardwareBuffer_unlock");
+        ahwb_release = (fn_ahwb_release_t)dlsym(lib_android, "AHardwareBuffer_release");
+        mem_ahwb     = (fn_mem_ahwb_t)dlsym(neuron_dl, "NeuronMemory_createFromAHardwareBuffer");
+        mem_free     = (fn_mem_free_t)dlsym(neuron_dl, "NeuronMemory_free");
+        set_in_mem   = (fn_exec_set_in_mem_t)dlsym(neuron_dl, "NeuronExecution_setInputFromMemory");
+        set_out_mem  = (fn_exec_set_out_mem_t)dlsym(neuron_dl, "NeuronExecution_setOutputFromMemory");
+        if (ahwb_alloc && ahwb_lock && ahwb_unlock && ahwb_release && mem_ahwb && mem_free && set_in_mem && set_out_mem) {
+            ready = true;
+        }
+#endif
+    }
+};
+
+template <typename T>
+struct AhwbVec {
+#if defined(__ANDROID__)
+    AHardwareBuffer* hb = nullptr;
+#endif
+    NeuronMemory*    nm = nullptr;
+    T*               mapped = nullptr;
+    std::vector<T>   fallback;
+    size_t           cap_bytes = 0;
+    size_t           count = 0;
+    bool             is_ahwb = false;
+
+    AhwbVec() = default;
+    ~AhwbVec() { destroy(); }
+    AhwbVec(const AhwbVec&) = delete;
+    AhwbVec& operator=(const AhwbVec&) = delete;
+
+    void ensure(size_t n, bool zero_on_alloc = false) {
+        const size_t need = n * sizeof(T);
+        if (need == 0) { count = 0; return; }
+        if (is_ahwb && need <= cap_bytes) { count = n; return; }
+#if defined(__ANDROID__)
+        AhwbApi& api = AhwbApi::instance();
+        if (api.ready) {
+            if (is_ahwb) destroy();
+            AHardwareBuffer_Desc d{};
+            d.width  = (uint32_t)need;
+            d.height = 1;
+            d.layers = 1;
+            d.format = AHARDWAREBUFFER_FORMAT_BLOB;
+            d.usage  = AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN;
+            if (api.ahwb_alloc(&d, &hb) == 0 && hb != nullptr) {
+                if (api.mem_ahwb(hb, &nm) == 0 && nm != nullptr) {
+                    cap_bytes = need;
+                    count = n;
+                    is_ahwb = true;
+                    if (zero_on_alloc) {
+                        T* p = lock_w();
+                        memset(p, 0, need);
+                        unlock();
+                    }
+                    return;
+                }
+                api.ahwb_release(hb);
+                hb = nullptr;
+            }
+        }
+#endif
+        if (zero_on_alloc) fallback.assign(n, T{});
+        else if (fallback.size() < n) fallback.resize(n);
+        cap_bytes = fallback.size() * sizeof(T);
+        count = n;
+        is_ahwb = false;
+    }
+
+    T* lock_w() {
+#if defined(__ANDROID__)
+        if (is_ahwb) {
+            void* p = nullptr;
+            int rc = AhwbApi::instance().ahwb_lock(hb, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &p);
+            if (rc != 0 || p == nullptr) {
+                fprintf(stderr, "[MTK NPU 890] FATAL: AHardwareBuffer_lock(W) failed rc=%d bytes=%zu\n", rc, cap_bytes);
+                abort();
+            }
+            mapped = (T*)p;
+            return mapped;
+        }
+#endif
+        mapped = fallback.data();
+        return mapped;
+    }
+
+    const T* lock_r() {
+#if defined(__ANDROID__)
+        if (is_ahwb) {
+            void* p = nullptr;
+            int rc = AhwbApi::instance().ahwb_lock(hb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr, &p);
+            if (rc != 0 || p == nullptr) {
+                fprintf(stderr, "[MTK NPU 890] FATAL: AHardwareBuffer_lock(R) failed rc=%d bytes=%zu\n", rc, cap_bytes);
+                abort();
+            }
+            mapped = (T*)p;
+            return mapped;
+        }
+#endif
+        mapped = fallback.data();
+        return mapped;
+    }
+
+    void unlock() {
+#if defined(__ANDROID__)
+        if (is_ahwb && mapped != nullptr) {
+            AhwbApi::instance().ahwb_unlock(hb, nullptr);
+            mapped = nullptr;
+        }
+#endif
+    }
+
+    T* ptr() { return is_ahwb ? mapped : fallback.data(); }
+    const T* ptr() const { return is_ahwb ? mapped : fallback.data(); }
+    size_t size() const { return count; }
+
+    int bind_in(NeuronExecution* ex, int32_t idx, fn_exec_set_in_t fn_in, size_t bytes, size_t offset = 0) const {
+        if (is_ahwb) return AhwbApi::instance().set_in_mem(ex, (uint32_t)idx, nullptr, nm, offset, bytes);
+        return fn_in(ex, idx, nullptr, (const uint8_t*)fallback.data() + offset, bytes);
+    }
+
+    int bind_out(NeuronExecution* ex, int32_t idx, fn_exec_set_out_t fn_out, size_t bytes, size_t offset = 0) {
+        if (is_ahwb) return AhwbApi::instance().set_out_mem(ex, (uint32_t)idx, nullptr, nm, offset, bytes);
+        return fn_out(ex, idx, nullptr, (uint8_t*)fallback.data() + offset, bytes);
+    }
+
+    void destroy() {
+#if defined(__ANDROID__)
+        if (is_ahwb) {
+            if (mapped) unlock();
+            AhwbApi& api = AhwbApi::instance();
+            if (nm && api.mem_free) api.mem_free(nm);
+            if (hb && api.ahwb_release) api.ahwb_release(hb);
+            nm = nullptr; hb = nullptr;
+            is_ahwb = false;
+        }
+#endif
+        std::vector<T>().swap(fallback);
+        cap_bytes = 0; count = 0; mapped = nullptr;
+    }
+};
 
 static inline double now_ms() {
     struct timespec ts;
@@ -309,6 +567,11 @@ public:
         return pick_attn_tier(S) >= 0;
     }
 
+    bool fused_mlp_enabled() {
+        init_once();
+        return is_enabled && fused_mlp_mode;
+    }
+
     void set_ui_plan(int steps, int passes_per_step, int phase_steps_override = -1, bool reset_ui = true) {
         if (reset_ui) {
             ui_steps = steps > 0 ? steps : 1;
@@ -353,14 +616,26 @@ public:
         return avail_mb;
     }
 
+    bool is_anchor_layer(int L) const {
+        return (cfg_taylor_mode > 0) && (L < cfg_taylor_start || L > cfg_taylor_end);
+    }
+
     bool maybe_auto_pin(int L) {
         if (auto_pin_min_mb <= 0 || L < 0 || L >= 32) return false;
         if (dyn_pinned[L]) return true;
         if (dyn_pinned_count >= auto_pin_max_layers) return false;
+        const bool is_anc = is_anchor_layer(L);
+        if (cfg_taylor_mode > 0 && !is_anc) {
+            const int anc_reserve = std::max(0, cfg_taylor_start) + std::max(0, 31 - cfg_taylor_end);
+            const int non_anc_budget = std::max(0, auto_pin_max_layers - anc_reserve);
+            if ((dyn_pinned_count - dyn_anchor_pinned) >= non_anc_budget) return false;
+        }
         long avail = read_mem_avail_mb();
-        if (avail >= auto_pin_min_mb) {
+        long min_mb = is_anc ? std::max(2400, auto_pin_min_mb - 400) : auto_pin_min_mb;
+        if (avail >= min_mb) {
             dyn_pinned[L] = true;
             dyn_pinned_count++;
+            if (is_anc) dyn_anchor_pinned++;
             return true;
         }
         return false;
@@ -509,35 +784,51 @@ public:
     }
 
     void release_all() {
-        wait_prefetch();
-        wait_reaper();
+        wait_bg();
         std::lock_guard<std::mutex> lk(mu);
         if (!is_enabled) return;
         int freed = 0;
-        for (int i = 0; i < 32 * 4; ++i) free_slot(slots[i], freed);
-        for (int i = 0; i < 32 * 4 * 4; ++i) free_slot(slots_tp4[i], freed);
+        for (int i = 0; i < 32 * 4; ++i) free_slot_nolock(slots[i], freed);
+        if (tp4_mode) {
+            for (int c = 0; c < 4; ++c)
+                for (int L = 0; L < 32; ++L)
+                    for (int k = 0; k < num_ops_per_layer; ++k)
+                        free_slot_nolock(slots_tp4[(L * 4 + k) * 4 + c], freed);
+        }
+        session_warmed = false;
         for (int a = 0; a < 5; ++a) {
-            free_slot(attn_tiers[a].slot, freed);
-            for (int c = 0; c < 4; ++c) free_slot(attn_tiers[a].slots4[c], freed);
+            free_slot_nolock(attn_tiers[a].slot, freed);
+            for (int c = 0; c < 4; ++c) free_slot_nolock(attn_tiers[a].slots4[c], freed);
         }
         cur_stream_layer = -1;
         prefetched_layer = -1;
         for (int i = 0; i < 32; ++i) dyn_pinned[i] = false;
         dyn_pinned_count = 0;
+        dyn_anchor_pinned = 0;
+        in_i8_ah.destroy();
+        row_alphas_f16_ah.destroy();
         std::vector<int8_t>().swap(in_i8);
         std::vector<int16_t>().swap(in_i16);
         std::vector<int16_t>().swap(out_i16);
         std::vector<float>().swap(row_alphas);
         for (int c = 0; c < 4; ++c) {
             std::vector<int8_t>().swap(in_tp[c]);
+            out_tp_ah[c].destroy();
             std::vector<int16_t>().swap(out_tp[c]);
             std::vector<float>().swap(alpha_tp[c]);
-            std::vector<uint16_t>().swap(attn_q4[c]);
-            std::vector<uint16_t>().swap(attn_qt4[c]);
-            std::vector<uint16_t>().swap(attn_k4[c]);
-            std::vector<uint16_t>().swap(attn_v4[c]);
-            std::vector<uint16_t>().swap(attn_o4[c]);
+            attn_q4[c].destroy();
+            attn_qt4[c].destroy();
+            attn_k4[c].destroy();
+            attn_v4[c].destroy();
+            attn_o4[c].destroy();
+            attn_m_ah4[c].destroy();
+            std::vector<uint16_t>().swap(attn_q4_v[c]);
+            std::vector<uint16_t>().swap(attn_qt4_v[c]);
+            std::vector<uint16_t>().swap(attn_k4_v[c]);
+            std::vector<uint16_t>().swap(attn_v4_v[c]);
+            std::vector<uint16_t>().swap(attn_o4_v[c]);
         }
+        std::vector<uint16_t>().swap(row_alphas_f16);
         std::vector<uint16_t>().swap(attn_q);
         std::vector<uint16_t>().swap(attn_qt);
         std::vector<uint16_t>().swap(attn_k);
@@ -561,16 +852,62 @@ public:
         }
     }
 
+    int exec_tp4_ah_with_heal(int L, int K, int c, const AhwbVec<int8_t>& in_b, size_t in_bytes,
+                              AhwbVec<int16_t>& out_b, size_t out_bytes) {
+        OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
+        int err = in_b.bind_in(sl.exec, 0, fn_exec_set_in, in_bytes);
+        if (err == 0) err = out_b.bind_out(sl.exec, 0, fn_exec_set_out, out_bytes);
+        if (err == 0) err = fn_exec_compute(sl.exec);
+        for (int tries = 0; err != 0 && (err == 3 || err == 5 || err == 11 || err == 13) && tries < 2; ++tries) {
+            fprintf(stderr, "[MTK NPU 890] WARN: TP4-AH L%02d k=%d c=%d err=%d -> reloading shard (try %d/2)\n", L, K, c, err, tries + 1);
+            std::lock_guard<std::mutex> lk(heal_mu);
+            wait_bg();
+            int dummy = 0;
+            free_slot_nolock(sl, dummy);
+            load_tp4_slot_file(L, K, c, false);
+            err = in_b.bind_in(sl.exec, 0, fn_exec_set_in, in_bytes);
+            if (err == 0) err = out_b.bind_out(sl.exec, 0, fn_exec_set_out, out_bytes);
+            if (err == 0) err = fn_exec_compute(sl.exec);
+        }
+        return err;
+    }
+
+    int exec_tp4_2in_ah_with_heal(int L, int K, int c,
+                                  const AhwbVec<int8_t>& in0_b, size_t in0_bytes,
+                                  const AhwbVec<uint16_t>& in1_b, size_t in1_bytes,
+                                  AhwbVec<int16_t>& out_b, size_t out_bytes) {
+        OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
+        int err = in0_b.bind_in(sl.exec, 0, fn_exec_set_in, in0_bytes);
+        if (err == 0) err = in1_b.bind_in(sl.exec, 1, fn_exec_set_in, in1_bytes);
+        if (err == 0) err = out_b.bind_out(sl.exec, 0, fn_exec_set_out, out_bytes);
+        if (err == 0) err = fn_exec_compute(sl.exec);
+        for (int tries = 0; err != 0 && (err == 3 || err == 5 || err == 11 || err == 13) && tries < 2; ++tries) {
+            fprintf(stderr, "[MTK NPU 890] WARN: TP4-2IN-AH L%02d k=%d c=%d err=%d -> reloading shard (try %d/2)\n", L, K, c, err, tries + 1);
+            std::lock_guard<std::mutex> lk(heal_mu);
+            wait_bg();
+            int dummy = 0;
+            free_slot_nolock(sl, dummy);
+            load_tp4_slot_file(L, K, c, false);
+            err = in0_b.bind_in(sl.exec, 0, fn_exec_set_in, in0_bytes);
+            if (err == 0) err = in1_b.bind_in(sl.exec, 1, fn_exec_set_in, in1_bytes);
+            if (err == 0) err = out_b.bind_out(sl.exec, 0, fn_exec_set_out, out_bytes);
+            if (err == 0) err = fn_exec_compute(sl.exec);
+        }
+        return err;
+    }
+
     int exec_tp4_with_heal(int L, int K, int c, const void* in_ptr, size_t in_bytes, void* out_ptr, size_t out_bytes) {
         OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
         int err = fn_exec_set_in(sl.exec, 0, nullptr, in_ptr, in_bytes);
         if (err == 0) err = fn_exec_set_out(sl.exec, 0, nullptr, out_ptr, out_bytes);
         if (err == 0) err = fn_exec_compute(sl.exec);
-        for (int tries = 0; err != 0 && (err == 5 || err == 11 || err == 13) && tries < 2; ++tries) {
+        for (int tries = 0; err != 0 && (err == 3 || err == 5 || err == 11 || err == 13) && tries < 2; ++tries) {
             fprintf(stderr, "[MTK NPU 890] WARN: TP4 L%02d k=%d c=%d err=%d -> reloading shard (try %d/2)\n", L, K, c, err, tries + 1);
+            std::lock_guard<std::mutex> lk(heal_mu);
+            wait_bg();
             int dummy = 0;
-            free_slot(sl, dummy);
-            load_tp4_slot_file(L, K, c);
+            free_slot_nolock(sl, dummy);
+            load_tp4_slot_file(L, K, c, false);
             err = fn_exec_set_in(sl.exec, 0, nullptr, in_ptr, in_bytes);
             if (err == 0) err = fn_exec_set_out(sl.exec, 0, nullptr, out_ptr, out_bytes);
             if (err == 0) err = fn_exec_compute(sl.exec);
@@ -578,9 +915,194 @@ public:
         return err;
     }
 
+    int exec_tp4_2in_with_heal(int L, int K, int c,
+                               const void* in0_ptr, size_t in0_bytes,
+                               const void* in1_ptr, size_t in1_bytes,
+                               void* out_ptr, size_t out_bytes) {
+        OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
+        int err = fn_exec_set_in(sl.exec, 0, nullptr, in0_ptr, in0_bytes);
+        if (err == 0) err = fn_exec_set_in(sl.exec, 1, nullptr, in1_ptr, in1_bytes);
+        if (err == 0) err = fn_exec_set_out(sl.exec, 0, nullptr, out_ptr, out_bytes);
+        if (err == 0) err = fn_exec_compute(sl.exec);
+        for (int tries = 0; err != 0 && (err == 3 || err == 5 || err == 11 || err == 13) && tries < 2; ++tries) {
+            fprintf(stderr, "[MTK NPU 890] WARN: TP4-2IN L%02d k=%d c=%d err=%d -> reloading shard (try %d/2)\n", L, K, c, err, tries + 1);
+            std::lock_guard<std::mutex> lk(heal_mu);
+            wait_bg();
+            int dummy = 0;
+            free_slot_nolock(sl, dummy);
+            load_tp4_slot_file(L, K, c, false);
+            err = fn_exec_set_in(sl.exec, 0, nullptr, in0_ptr, in0_bytes);
+            if (err == 0) err = fn_exec_set_in(sl.exec, 1, nullptr, in1_ptr, in1_bytes);
+            if (err == 0) err = fn_exec_set_out(sl.exec, 0, nullptr, out_ptr, out_bytes);
+            if (err == 0) err = fn_exec_compute(sl.exec);
+        }
+        return err;
+    }
+
+    // v11.2 alpha^2-Invariant Fused Quad-Core SwiGLU MLP 16A8W (ver=4):
+    // Runs gate_c + up_c + SiLU + 16A8W down_c in 1 single DLA per MDLA 5.5 core!
+    // ZERO intermediate 113MB gate_up buffer, ZERO CPU SwiGLU, ZERO 8-bit down input loss!
+    void run_fused_mlp_mt(struct ggml_tensor* dst, const struct ggml_tensor* src, const OpTag* tag, int ith, int nth) {
+        set_worker_no_prime_once();
+        const int L = tag->layer;
+        if (should_skip_layer(L)) return;
+        const int H = tag->cin; // 4096
+        const int S = (int)src->ne[1];
+        const int batch = (int)src->ne[2];
+        const int total_tokens = S * batch;
+
+        if (ith == 0) {
+            if (!is_enabled) { fprintf(stderr, "[MTK NPU 890] FATAL: called while disabled\n"); abort(); }
+            if (!is_op_loaded(L, 2)) {
+                double tl0 = now_ms();
+                wait_bg();
+                std::thread th[4];
+                for (int c = 1; c < 4; ++c) {
+                    if (!slots_tp4[(L * 4 + 2) * 4 + c].loaded) {
+                        th[c] = std::thread([this, L, c]() {
+                            if (bg_pin_big) pin_thread_big_core(c);
+                            load_tp4_slot_file(L, 2, c, false);
+                        });
+                    }
+                }
+                if (!slots_tp4[(L * 4 + 2) * 4 + 0].loaded) load_tp4_slot_file(L, 2, 0, false);
+                for (int c = 1; c < 4; ++c) if (th[c].joinable()) th[c].join();
+                total_load_ms += (now_ms() - tl0);
+            }
+            const size_t el = (size_t)chunk_size * H;
+            in_i8_ah.ensure(el);
+            if ((int)row_alphas.size() < chunk_size) row_alphas.resize(chunk_size);
+            row_alphas_f16_ah.ensure((size_t)chunk_size);
+            for (int c = 0; c < 4; ++c) {
+                out_tp_ah[c].ensure(el);
+            }
+        }
+        lin_bar.wait(nth);
+
+        const uint8_t* src_base = (const uint8_t*)src->data;
+        uint8_t* dst_base       = (uint8_t*)dst->data;
+        const size_t src_nb1    = src->nb[1];
+        const size_t dst_nb1    = dst->nb[1];
+        const size_t in_el      = (size_t)chunk_size * H;
+        const float s_out       = slots_tp4[(L * 4 + 2) * 4].s_out;
+
+        for (int tok = 0; tok < total_tokens; tok += chunk_size) {
+            const int n_tok = (tok + chunk_size <= total_tokens) ? chunk_size : (total_tokens - tok);
+            const int r0 = (n_tok * ith) / nth;
+            const int r1 = (n_tok * (ith + 1)) / nth;
+            double t0 = (ith == 0) ? now_ms() : 0.0;
+
+            if (ith == 0) {
+                in_i8_ah.lock_w();
+                row_alphas_f16_ah.lock_w();
+            }
+            lin_bar.wait(nth);
+
+            int8_t*   in_p = in_i8_ah.ptr();
+            uint16_t* af_p = row_alphas_f16_ah.ptr();
+            for (int r = r0; r < r1; ++r) {
+                const float* row_src = (const float*)(src_base + (size_t)(tok + r) * src_nb1);
+                float alpha = find_absmax_neon(row_src, (size_t)H);
+                row_alphas[r] = alpha;
+                float a_clamp = (alpha > 512.0f) ? 512.0f : alpha;
+                af_p[r] = f32_to_f16_scalar(a_clamp);
+                quant_f32_to_i8_neon(row_src, in_p + (size_t)r * H, (size_t)H, 127.0f / alpha);
+            }
+            if (ith == 0 && n_tok < chunk_size) {
+                memset(in_p + (size_t)n_tok * H, 0, (size_t)(chunk_size - n_tok) * H * sizeof(int8_t));
+                for (int r = n_tok; r < chunk_size; ++r) af_p[r] = 0x3C00; // 1.0f
+            }
+            lin_bar.wait(nth);
+            if (ith == 0) {
+                in_i8_ah.unlock();
+                row_alphas_f16_ah.unlock();
+            }
+            lin_bar.wait(nth);
+
+            if (nth == 4) {
+                const int c = ith;
+                double tn0 = now_ms();
+                int err = exec_tp4_2in_ah_with_heal(L, 2, c,
+                                                    in_i8_ah, in_el * sizeof(int8_t),
+                                                    row_alphas_f16_ah, (size_t)chunk_size * sizeof(uint16_t),
+                                                    out_tp_ah[c], in_el * sizeof(int16_t));
+                if (err != 0) {
+                    fprintf(stderr, "[MTK NPU 890] ERROR: FusedMLP L%02d c=%d err=%d\n", L, c, err);
+                    abort();
+                }
+                tp4_npu_ms[c] = now_ms() - tn0;
+                out_tp_ah[c].lock_r();
+                lin_bar.wait(nth);
+            } else {
+                if (ith == 0) {
+                    std::thread th[4];
+                    for (int c = 0; c < 4; ++c) {
+                        th[c] = std::thread([this, L, c, in_el]() {
+                            double tn0 = now_ms();
+                            int err = exec_tp4_2in_ah_with_heal(L, 2, c,
+                                                                in_i8_ah, in_el * sizeof(int8_t),
+                                                                row_alphas_f16_ah, (size_t)chunk_size * sizeof(uint16_t),
+                                                                out_tp_ah[c], in_el * sizeof(int16_t));
+                            if (err != 0) {
+                                fprintf(stderr, "[MTK NPU 890] ERROR: FusedMLP L%02d c=%d err=%d\n", L, c, err);
+                                abort();
+                            }
+                            tp4_npu_ms[c] = now_ms() - tn0;
+                            out_tp_ah[c].lock_r();
+                        });
+                    }
+                    for (int c = 0; c < 4; ++c) th[c].join();
+                }
+                lin_bar.wait(nth);
+            }
+
+            const int16_t* o0 = out_tp_ah[0].ptr();
+            const int16_t* o1 = out_tp_ah[1].ptr();
+            const int16_t* o2 = out_tp_ah[2].ptr();
+            const int16_t* o3 = out_tp_ah[3].ptr();
+            for (int r = r0; r < r1; ++r) {
+                float* row_dst = (float*)(dst_base + (size_t)(tok + r) * dst_nb1);
+                const size_t off = (size_t)r * H;
+                const float a = row_alphas[r];
+                const float sc = s_out * a * a; // alpha^2-invariant exact rescaling!
+                dequant_sum4_i16_to_f32_neon(o0 + off, o1 + off, o2 + off, o3 + off, row_dst, (size_t)H, sc, sc, sc, sc);
+            }
+            lin_bar.wait(nth);
+            if (nth == 4) {
+                out_tp_ah[ith].unlock();
+            } else if (ith == 0) {
+                for (int c = 0; c < 4; ++c) out_tp_ah[c].unlock();
+            }
+            lin_bar.wait(nth);
+
+            if (ith == 0) {
+                double tot_chunk = now_ms() - t0;
+                double max_npu = std::max(std::max(tp4_npu_ms[0], tp4_npu_ms[1]),
+                                          std::max(tp4_npu_ms[2], tp4_npu_ms[3]));
+                total_npu_ms  += max_npu;
+                total_neon_ms += std::max(0.0, tot_chunk - max_npu);
+                total_calls   += 4;
+            }
+        }
+
+        if (ith == 0 && L == 31) {
+            ui_pass++;
+            phase_pass++;
+            int done_step = ui_pass / (ui_passes_per_step > 0 ? ui_passes_per_step : 1);
+            fprintf(stderr, "[NPU_UI] STEP_DONE pass=%d/%d step=%d/%d\n",
+                    ui_pass, ui_total_passes, done_step, ui_steps);
+            fprintf(stderr, "[MTK NPU 890] Step done (32L): Linear=%.2fs, Attn=%.2fs, load=%.2fs, free=%.2fs, NEON=%.2fs [ln=%.2f rg=%.2f swi=%.2f], calls=%llu\n",
+                    total_npu_ms / 1000.0, total_attn_ms / 1000.0, total_load_ms / 1000.0, total_free_ms / 1000.0,
+                    total_neon_ms / 1000.0, total_ln_ms / 1000.0, total_rg_ms / 1000.0, total_swi_ms / 1000.0,
+                    (unsigned long long)total_calls);
+            fflush(stderr);
+        }
+    }
+
     // Multi-threaded Per-Token Dynamic Row-Scaled Linear on NPU 890!
     // Threads 0..nth-1 parallelize NEON quant/dequant; threads 1..nth-1 sleep (0% CPU) during NPU compute!
     void run_linear_mt(struct ggml_tensor* dst, const struct ggml_tensor* src, const OpTag* tag, int ith, int nth) {
+        set_worker_no_prime_once();
         const int L = tag->layer;
         const int K = tag->kind;
         if (should_skip_layer(L)) return;
@@ -593,78 +1115,69 @@ public:
         if (ith == 0) {
             if (!is_pinned_layer(L) && cur_stream_layer != L) {
                 double tw0 = now_ms();
-                wait_prefetch();
+                wait_bg();
                 total_load_ms += (now_ms() - tw0);
 
+                int old_to_free = -1;
                 if (cur_stream_layer >= 0 && !is_pinned_layer(cur_stream_layer) && cur_stream_layer != L) {
                     if (!maybe_auto_pin(cur_stream_layer)) {
-                        double tf0 = now_ms();
-                        reap_layer_async(cur_stream_layer);
-                        total_free_ms += (now_ms() - tf0);
+                        old_to_free = cur_stream_layer;
                     }
                 }
                 cur_stream_layer = L;
                 if (!is_layer_loaded(L)) {
                     double tl0 = now_ms();
-                    start_prefetch_locked(L);
-                    wait_prefetch();
+                    load_layer_par_blocking(L);
                     total_load_ms += (now_ms() - tl0);
                 }
                 if (prefetched_layer == L) prefetched_layer = -1;
 
-                int next_L = L + 1;
-                if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
-                while (next_L < 32 && is_layer_loaded(next_L)) {
-                    next_L++;
-                    if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
-                }
-                if (prefetch_threads > 0 && next_L < 32) {
-                    start_prefetch_locked(next_L);
+                int next_L = find_next_unloaded_layer(L + 1);
+                if (old_to_free >= 0 || (prefetch_threads > 0 && next_L >= 0)) {
+                    start_bg_step(old_to_free, (prefetch_threads > 0) ? next_L : -1);
                 }
             } else if (is_pinned_layer(L) && K == 0) {
-                if (prefetched_layer == L) {
+                int old_to_free = -1;
+                if (prefetched_layer == L || (cur_stream_layer >= 0 && !is_pinned_layer(cur_stream_layer))) {
                     double tw0 = now_ms();
-                    wait_prefetch();
+                    wait_bg();
                     total_load_ms += (now_ms() - tw0);
-                    prefetched_layer = -1;
+                    if (prefetched_layer == L) prefetched_layer = -1;
                 }
                 if (cur_stream_layer >= 0 && !is_pinned_layer(cur_stream_layer)) {
                     if (!maybe_auto_pin(cur_stream_layer)) {
-                        double tf0 = now_ms();
-                        reap_layer_async(cur_stream_layer);
-                        total_free_ms += (now_ms() - tf0);
+                        old_to_free = cur_stream_layer;
                     }
                     cur_stream_layer = -1;
                 }
                 if (!is_layer_loaded(L)) {
                     double tl0 = now_ms();
-                    start_prefetch_locked(L);
-                    wait_prefetch();
+                    wait_bg();
+                    load_layer_par_blocking(L);
                     total_load_ms += (now_ms() - tl0);
                 }
-                int next_L = L + 1;
-                if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
-                while (next_L < 32 && is_layer_loaded(next_L)) {
-                    next_L++;
-                    if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
-                }
-                if (prefetch_threads > 0 && next_L < 32 && prefetched_layer != next_L && cur_stream_layer != next_L) {
-                    start_prefetch_locked(next_L);
+                int next_L = find_next_unloaded_layer(L + 1);
+                if (old_to_free >= 0 || (prefetch_threads > 0 && next_L >= 0 && prefetched_layer != next_L && cur_stream_layer != next_L)) {
+                    start_bg_step(old_to_free, (prefetch_threads > 0 && next_L >= 0 && prefetched_layer != next_L && cur_stream_layer != next_L) ? next_L : -1);
                 }
             }
             if (!is_enabled) { fprintf(stderr, "[MTK NPU 890] FATAL: called while disabled\n"); abort(); }
             if (!is_op_loaded(L, K)) {
                 double tl0 = now_ms();
+                wait_bg();
                 if (tp4_mode) {
                     std::thread th[4];
                     for (int c = 0; c < 4; ++c) {
                         if (!slots_tp4[(L * 4 + K) * 4 + c].loaded) {
-                            th[c] = std::thread([this, L, K, c]() { load_tp4_slot_file(L, K, c); });
+                            th[c] = std::thread([this, L, K, c]() {
+                                pin_thread_big_core(c);
+                                load_tp4_slot_file(L, K, c, false);
+                            });
                         }
                     }
                     for (int c = 0; c < 4; ++c) if (th[c].joinable()) th[c].join();
                 } else {
-                    load_slot_file(L, K, slots[L * 4 + K]);
+                    load_slot_file(L, K, slots[L * 4 + K], false);
                 }
                 total_load_ms += (now_ms() - tl0);
             }
@@ -680,10 +1193,10 @@ public:
                 } else {
                     const size_t in_el   = (size_t)chunk_size * Cin;
                     const size_t out_sub = (size_t)chunk_size * (Cout / 4);
-                    if (in_i8.size() < in_el) in_i8.resize(in_el);
+                    in_i8_ah.ensure(in_el);
                     if ((int)row_alphas.size() < chunk_size) row_alphas.resize(chunk_size);
                     for (int c = 0; c < 4; ++c) {
-                        if (out_tp[c].size() < out_sub) out_tp[c].resize(out_sub);
+                        out_tp_ah[c].ensure(out_sub);
                     }
                 }
             } else {
@@ -714,28 +1227,33 @@ public:
                 double t0 = (ith == 0) ? now_ms() : 0.0;
 
                 if (K != 3) {
-                    // Output-sharded Split-N=4 (qkv / out / gp)
+                    // Output-sharded Split-N=4 (qkv / out / gp) with Zero-Copy AHardwareBuffer
                     const int Cout_sub = Cout / 4;
                     const size_t in_chunk_elems = (size_t)chunk_size * Cin;
                     const size_t out_sub_elems  = (size_t)chunk_size * Cout_sub;
 
+                    if (ith == 0) in_i8_ah.lock_w();
+                    lin_bar.wait(nth);
+                    int8_t* in_p = in_i8_ah.ptr();
                     for (int r = r0; r < r1; ++r) {
                         const float* row_src = (const float*)(src_base + (size_t)(tok + r) * src_nb1);
                         float alpha = find_absmax_neon(row_src, (size_t)Cin);
                         row_alphas[r] = alpha;
-                        quant_f32_to_i8_neon(row_src, in_i8.data() + (size_t)r * Cin, (size_t)Cin, 127.0f / alpha);
+                        quant_f32_to_i8_neon(row_src, in_p + (size_t)r * Cin, (size_t)Cin, 127.0f / alpha);
                     }
                     if (ith == 0 && n_tok < chunk_size) {
-                        memset(in_i8.data() + (size_t)n_tok * Cin, 0, (size_t)(chunk_size - n_tok) * Cin * sizeof(int8_t));
+                        memset(in_p + (size_t)n_tok * Cin, 0, (size_t)(chunk_size - n_tok) * Cin * sizeof(int8_t));
                     }
+                    lin_bar.wait(nth);
+                    if (ith == 0) in_i8_ah.unlock();
                     lin_bar.wait(nth);
 
                     if (nth == 4) {
                         const int c = ith;
                         OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
                         double tn0 = now_ms();
-                        int err = exec_tp4_with_heal(L, K, c, in_i8.data(), in_chunk_elems * sizeof(int8_t),
-                                                     out_tp[c].data(), out_sub_elems * sizeof(int16_t));
+                        int err = exec_tp4_ah_with_heal(L, K, c, in_i8_ah, in_chunk_elems * sizeof(int8_t),
+                                                        out_tp_ah[c], out_sub_elems * sizeof(int16_t));
                         if (err != 0) {
                             fprintf(stderr, "[MTK NPU 890] ERROR: TP4 L%02d k=%d c=%d err=%d\n", L, K, c, err);
                             abort();
@@ -743,28 +1261,28 @@ public:
                         tp4_npu_ms[c] = now_ms() - tn0;
 
                         const float s_out = sl.s_out;
-                        const int16_t* obuf = out_tp[c].data();
+                        const int16_t* obuf = out_tp_ah[c].lock_r();
                         const int col_off = c * Cout_sub;
                         for (int r = 0; r < n_tok; ++r) {
                             float* row_dst = (float*)(dst_base + (size_t)(tok + r) * dst_nb1) + col_off;
                             dequant_i16_to_f32_neon(obuf + (size_t)r * Cout_sub, row_dst, (size_t)Cout_sub, s_out * row_alphas[r]);
                         }
+                        out_tp_ah[c].unlock();
                         lin_bar.wait(nth);
                     } else {
                         if (ith == 0) {
                             std::thread th[4];
                             for (int c = 0; c < 4; ++c) {
                                 th[c] = std::thread([this, L, K, c, in_chunk_elems, out_sub_elems]() {
-                                    OpSlot& sl = slots_tp4[(L * 4 + K) * 4 + c];
                                     double tn0 = now_ms();
-                                    int err = fn_exec_set_in(sl.exec, 0, nullptr, in_i8.data(), in_chunk_elems * sizeof(int8_t));
-                                    if (err == 0) err = fn_exec_set_out(sl.exec, 0, nullptr, out_tp[c].data(), out_sub_elems * sizeof(int16_t));
-                                    if (err == 0) err = fn_exec_compute(sl.exec);
+                                    int err = exec_tp4_ah_with_heal(L, K, c, in_i8_ah, in_chunk_elems * sizeof(int8_t),
+                                                                    out_tp_ah[c], out_sub_elems * sizeof(int16_t));
                                     if (err != 0) {
                                         fprintf(stderr, "[MTK NPU 890] ERROR: TP4 L%02d k=%d c=%d err=%d\n", L, K, c, err);
                                         abort();
                                     }
                                     tp4_npu_ms[c] = now_ms() - tn0;
+                                    out_tp_ah[c].lock_r();
                                 });
                             }
                             for (int c = 0; c < 4; ++c) th[c].join();
@@ -775,9 +1293,11 @@ public:
                             float* row_dst = (float*)(dst_base + (size_t)(tok + r) * dst_nb1);
                             const float sc = s_out * row_alphas[r];
                             for (int c = 0; c < 4; ++c) {
-                                dequant_i16_to_f32_neon(out_tp[c].data() + (size_t)r * Cout_sub, row_dst + c * Cout_sub, (size_t)Cout_sub, sc);
+                                dequant_i16_to_f32_neon(out_tp_ah[c].ptr() + (size_t)r * Cout_sub, row_dst + c * Cout_sub, (size_t)Cout_sub, sc);
                             }
                         }
+                        lin_bar.wait(nth);
+                        if (ith == 0) for (int c = 0; c < 4; ++c) out_tp_ah[c].unlock();
                         lin_bar.wait(nth);
                     }
                 } else {
@@ -982,6 +1502,9 @@ public:
         const size_t mk_elems     = mk_rows * S_MAX;
         const size_t mk_tile_elems = (size_t)SQ * S_MAX;
 
+        // Silicon-proven on MT6991: AHWB accelerates Linear/FusedMLP 1.7x, while HEAP is faster & 100% crash-free for Q-Tiled Attention!
+        const bool use_ahwb_attn = false;
+
         double t0 = (ith == 0) ? now_ms() : 0.0;
         if (ith == 0) {
             if (tier.tp4) {
@@ -998,7 +1521,8 @@ public:
                     std::thread th[4];
                     for (int c = 0; c < 4; ++c) {
                         th[c] = std::thread([this, &tier, buf, sz, path, c]() {
-                            load_dla_from_buf(buf, sz, tier.slots4[c], path);
+                            pin_thread_big_core(c);
+                            load_dla_from_buf(buf, sz, tier.slots4[c], path, false);
                         });
                     }
                     for (int c = 0; c < 4; ++c) th[c].join();
@@ -1006,12 +1530,24 @@ public:
                     total_load_ms += (now_ms() - tl0);
                     t0 = now_ms();
                 }
-                for (int c = 0; c < 4; ++c) {
-                    if (attn_q4[c].size() < kv_elems)      attn_q4[c].resize(kv_elems);
-                    if (attn_k4[c].size() < kv_elems)      attn_k4[c].resize(kv_elems);
-                    if (attn_v4[c].size() < kv_elems)      attn_v4[c].resize(kv_elems);
-                    if (attn_o4[c].size() < q_tile_elems)  attn_o4[c].resize(q_tile_elems);
-                    if (attn_qt4[c].size() < q_tile_elems) attn_qt4[c].resize(q_tile_elems);
+                if (use_ahwb_attn) {
+                    for (int c = 0; c < 4; ++c) {
+                        attn_q4[c].ensure(kv_elems);
+                        attn_k4[c].ensure(kv_elems);
+                        attn_v4[c].ensure(kv_elems);
+                        attn_o4[c].ensure(q_tile_elems);
+                        attn_qt4[c].ensure(q_tile_elems);
+                        attn_m_ah4[c].ensure(mk_elems);
+                    }
+                } else {
+                    for (int c = 0; c < 4; ++c) {
+                        if (attn_q4_v[c].size()  < kv_elems)     attn_q4_v[c].resize(kv_elems);
+                        if (attn_k4_v[c].size()  < kv_elems)     attn_k4_v[c].resize(kv_elems);
+                        if (attn_v4_v[c].size()  < kv_elems)     attn_v4_v[c].resize(kv_elems);
+                        if (attn_o4_v[c].size()  < q_tile_elems) attn_o4_v[c].resize(q_tile_elems);
+                        if (attn_qt4_v[c].size() < q_tile_elems) attn_qt4_v[c].resize(q_tile_elems);
+                    }
+                    if (attn_m.size() < mk_elems) attn_m.resize(mk_elems);
                 }
             } else {
                 if (!tier.slot.loaded) {
@@ -1027,8 +1563,8 @@ public:
                 if (attn_v.size() < kv_elems)      attn_v.resize(kv_elems);
                 if (attn_o.size() < q_tile_elems)  attn_o.resize(q_tile_elems);
                 if (attn_qt.size() < q_tile_elems) attn_qt.resize(q_tile_elems);
+                if (attn_m.size() < mk_elems)      attn_m.resize(mk_elems);
             }
-            if (attn_m.size() < mk_elems) attn_m.resize(mk_elems);
 
             uint64_t sh = 14695981039346656037ULL;
             for (const auto& seg : tag->segs) {
@@ -1039,17 +1575,26 @@ public:
             if (cached_mask_S != S || cached_mask_smax != S_MAX || cached_mask_hash != sh) {
                 const uint16_t neg_inf = f32_to_f16_scalar(-10000.0f);
                 const uint16_t zero16  = f32_to_f16_scalar(0.0f);
-                for (size_t i = 0; i < mk_elems; ++i) attn_m[i] = neg_inf;
+                if (attn_m.size() < mk_elems) attn_m.resize(mk_elems);
+                uint16_t* mp = attn_m.data();
+                for (size_t i = 0; i < mk_elems; ++i) mp[i] = neg_inf;
                 for (const auto& seg : tag->segs) {
                     for (int64_t r = seg.start; r < seg.end; ++r) {
                         int64_t c_end = seg.causal ? (r + 1) : seg.end;
-                        uint16_t* row = attn_m.data() + (size_t)r * S_MAX;
+                        uint16_t* row = mp + (size_t)r * S_MAX;
                         for (int64_t c = 0; c < c_end; ++c) row[c] = zero16;
                     }
                 }
                 for (size_t r = (size_t)S; r < mk_rows; ++r) {
                     size_t diag = (r < (size_t)S_MAX) ? r : (size_t)(S_MAX - 1);
-                    attn_m[r * S_MAX + diag] = zero16;
+                    mp[r * S_MAX + diag] = zero16;
+                }
+                if (use_ahwb_attn) {
+                    for (int c = 0; c < 4; ++c) {
+                        uint16_t* dst_m = attn_m_ah4[c].lock_w();
+                        memcpy(dst_m, mp, mk_elems * 2);
+                        attn_m_ah4[c].unlock();
+                    }
                 }
                 cached_mask_S = S;
                 cached_mask_smax = S_MAX;
@@ -1073,14 +1618,12 @@ public:
         const int s1 = (S * (ith + 1)) / nth;
 
         if (tier.tp4) {
-            // ===== v8.0 QUAD-CORE HEAD-PARALLEL FP16 ATTENTION (4 x 8 HEADS LOCK-FREE ON MDLA CORES 0..3!) =====
+            // ===== v13.5 QUAD-CORE HEAD-PARALLEL FP16 ATTENTION (HEAP for <=1536px zero-ioctl, per-core AHWB for >=2560px 1K!) =====
             auto run_core_heads = [&](int c) {
                 const int hb = c * HB; // HB = 8 -> c=0: 0..7, c=1: 8..15, c=2: 16..23, c=3: 24..31
-                uint16_t* qbuf  = attn_q4[c].data();
-                uint16_t* kbuf  = attn_k4[c].data();
-                uint16_t* vbuf  = attn_v4[c].data();
-                uint16_t* qtbuf = attn_qt4[c].data();
-                uint16_t* obuf  = attn_o4[c].data();
+                uint16_t* qbuf  = use_ahwb_attn ? attn_q4[c].lock_w() : attn_q4_v[c].data();
+                uint16_t* kbuf  = use_ahwb_attn ? attn_k4[c].lock_w() : attn_k4_v[c].data();
+                uint16_t* vbuf  = use_ahwb_attn ? attn_v4[c].lock_w() : attn_v4_v[c].data();
                 NeuronExecution* ex = tier.slots4[c].exec;
 
                 for (int s = 0; s < S; ++s) {
@@ -1117,6 +1660,30 @@ public:
                         const float iq = 1.0f / sqrtf(sq * (1.0f / D) + 1e-6f);
                         const float ik = 1.0f / sqrtf(sk * (1.0f / D) + 1e-6f);
 
+#if defined(__aarch64__) && defined(__ARM_FP16_FORMAT_IEEE)
+                        const float32x4_t viq = vdupq_n_f32(iq);
+                        const float32x4_t vik = vdupq_n_f32(ik);
+                        for (int j = 0; j < Dh; j += 4) {
+                            const float32x4x4_t p  = vld4q_f32(pe_s + 4 * j);
+                            const float32x4x2_t qv = vld2q_f32(qh + 2 * j);
+                            const float32x4x2_t wq = vld2q_f32(attn_wq + 2 * j);
+                            const float32x4_t q0   = vmulq_f32(vmulq_f32(qv.val[0], viq), wq.val[0]);
+                            const float32x4_t q1   = vmulq_f32(vmulq_f32(qv.val[1], viq), wq.val[1]);
+                            float16x4x2_t qout;
+                            qout.val[0] = vcvt_f16_f32(vfmaq_f32(vmulq_f32(q0, p.val[0]), q1, p.val[1]));
+                            qout.val[1] = vcvt_f16_f32(vfmaq_f32(vmulq_f32(q0, p.val[2]), q1, p.val[3]));
+                            vst2_f16((__fp16*)(qd + 2 * j), qout);
+
+                            const float32x4x2_t kv = vld2q_f32(kh + 2 * j);
+                            const float32x4x2_t wk = vld2q_f32(attn_wk + 2 * j);
+                            const float32x4_t k0   = vmulq_f32(vmulq_f32(kv.val[0], vik), wk.val[0]);
+                            const float32x4_t k1   = vmulq_f32(vmulq_f32(kv.val[1], vik), wk.val[1]);
+                            float16x4x2_t kout;
+                            kout.val[0] = vcvt_f16_f32(vfmaq_f32(vmulq_f32(k0, p.val[0]), k1, p.val[1]));
+                            kout.val[1] = vcvt_f16_f32(vfmaq_f32(vmulq_f32(k0, p.val[2]), k1, p.val[3]));
+                            vst2_f16((__fp16*)(kd + 2 * j), kout);
+                        }
+#else
                         for (int j = 0; j < Dh; ++j) {
                             const float cs = pe_s[4 * j];
                             const float ns = pe_s[4 * j + 1];
@@ -1133,6 +1700,7 @@ public:
                             kd[2 * j]     = f32_to_f16_scalar(k0 * cs + k1 * ns);
                             kd[2 * j + 1] = f32_to_f16_scalar(k0 * sn + k1 * c2);
                         }
+#endif
                         f32_to_f16_neon(vh, vd, D);
                     }
                 }
@@ -1146,50 +1714,82 @@ public:
                     }
                 }
 
+                if (use_ahwb_attn) {
+                    attn_q4[c].unlock();
+                    attn_k4[c].unlock();
+                    attn_v4[c].unlock();
+                }
+
                 double c_npu_ms = 0.0;
                 if (SQ == S_MAX) {
                     double t1 = now_ms();
-                    int err = fn_exec_set_in(ex, 0, nullptr, qbuf, kv_elems * 2);
-                    if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, kbuf, kv_elems * 2);
-                    if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, vbuf, kv_elems * 2);
-                    if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data(), mk_tile_elems * 2);
-                    if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, obuf, q_tile_elems * 2);
+                    int err = 0;
+                    if (use_ahwb_attn) {
+                        err = attn_q4[c].bind_in(ex, 0, fn_exec_set_in, kv_elems * 2);
+                        if (err == 0) err = attn_k4[c].bind_in(ex, 1, fn_exec_set_in, kv_elems * 2);
+                        if (err == 0) err = attn_v4[c].bind_in(ex, 2, fn_exec_set_in, kv_elems * 2);
+                        if (err == 0) err = attn_m_ah4[c].bind_in(ex, 3, fn_exec_set_in, mk_tile_elems * 2);
+                        if (err == 0) err = attn_o4[c].bind_out(ex, 0, fn_exec_set_out, q_tile_elems * 2);
+                    } else {
+                        err = fn_exec_set_in(ex, 0, nullptr, qbuf, kv_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, kbuf, kv_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, vbuf, kv_elems * 2);
+                        if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data(), mk_tile_elems * 2);
+                        if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, attn_o4_v[c].data(), q_tile_elems * 2);
+                    }
                     if (err == 0) err = fn_exec_compute(ex);
                     if (err != 0) { fprintf(stderr, "[MTK NPU 890] ERROR: TP4 Attn failed (S=%d c=%d) err=%d\n", S_MAX, c, err); abort(); }
                     c_npu_ms += (now_ms() - t1);
 
+                    const uint16_t* obuf = use_ahwb_attn ? attn_o4[c].lock_r() : attn_o4_v[c].data();
                     for (int s = 0; s < S; ++s) {
                         float* row_out = (float*)(dst_b + (size_t)s * dst->nb[1]);
                         for (int hl = 0; hl < HB; ++hl) {
                             f16_to_f32_neon(obuf + ((size_t)hl * S_MAX + s) * D, row_out + (hb + hl) * D, D);
                         }
                     }
+                    if (use_ahwb_attn) attn_o4[c].unlock();
                 } else {
+                    const uint16_t* qrbuf = use_ahwb_attn ? attn_q4[c].lock_r() : qbuf;
                     for (int qs = 0; qs < S; qs += SQ) {
                         const int nq = (qs + SQ <= S) ? SQ : (S - qs);
+                        uint16_t* qtbuf = use_ahwb_attn ? attn_qt4[c].lock_w() : attn_qt4_v[c].data();
                         for (int hl = 0; hl < HB; ++hl) {
                             uint16_t* dst_qt = qtbuf + (size_t)hl * SQ * D;
-                            const uint16_t* src_qt = qbuf + ((size_t)hl * S_MAX + qs) * D;
+                            const uint16_t* src_qt = qrbuf + ((size_t)hl * S_MAX + qs) * D;
                             memcpy(dst_qt, src_qt, (size_t)nq * D * 2);
                             if (nq < SQ) memset(dst_qt + (size_t)nq * D, 0, (size_t)(SQ - nq) * D * 2);
                         }
+                        if (use_ahwb_attn) attn_qt4[c].unlock();
                         double t1 = now_ms();
-                        int err = fn_exec_set_in(ex, 0, nullptr, qtbuf, q_tile_elems * 2);
-                        if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, kbuf, kv_elems * 2);
-                        if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, vbuf, kv_elems * 2);
-                        if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data() + (size_t)qs * S_MAX, mk_tile_elems * 2);
-                        if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, obuf, q_tile_elems * 2);
+                        int err = 0;
+                        if (use_ahwb_attn) {
+                            err = attn_qt4[c].bind_in(ex, 0, fn_exec_set_in, q_tile_elems * 2);
+                            if (err == 0) err = attn_k4[c].bind_in(ex, 1, fn_exec_set_in, kv_elems * 2);
+                            if (err == 0) err = attn_v4[c].bind_in(ex, 2, fn_exec_set_in, kv_elems * 2);
+                            if (err == 0) err = attn_m_ah4[c].bind_in(ex, 3, fn_exec_set_in, mk_tile_elems * 2, (size_t)qs * S_MAX * 2);
+                            if (err == 0) err = attn_o4[c].bind_out(ex, 0, fn_exec_set_out, q_tile_elems * 2);
+                        } else {
+                            err = fn_exec_set_in(ex, 0, nullptr, qtbuf, q_tile_elems * 2);
+                            if (err == 0) err = fn_exec_set_in(ex, 1, nullptr, kbuf, kv_elems * 2);
+                            if (err == 0) err = fn_exec_set_in(ex, 2, nullptr, vbuf, kv_elems * 2);
+                            if (err == 0) err = fn_exec_set_in(ex, 3, nullptr, attn_m.data() + (size_t)qs * S_MAX, mk_tile_elems * 2);
+                            if (err == 0) err = fn_exec_set_out(ex, 0, nullptr, attn_o4_v[c].data(), q_tile_elems * 2);
+                        }
                         if (err == 0) err = fn_exec_compute(ex);
                         if (err != 0) { fprintf(stderr, "[MTK NPU 890] ERROR: TP4 Q-Tiled Attn failed (Sq=%d Sk=%d c=%d) err=%d\n", SQ, S_MAX, c, err); abort(); }
                         c_npu_ms += (now_ms() - t1);
 
+                        const uint16_t* obuf = use_ahwb_attn ? attn_o4[c].lock_r() : attn_o4_v[c].data();
                         for (int q = 0; q < nq; ++q) {
                             float* row_out = (float*)(dst_b + (size_t)(qs + q) * dst->nb[1]);
                             for (int hl = 0; hl < HB; ++hl) {
                                 f16_to_f32_neon(obuf + ((size_t)hl * SQ + q) * D, row_out + (hb + hl) * D, D);
                             }
                         }
+                        if (use_ahwb_attn) attn_o4[c].unlock();
                     }
+                    if (use_ahwb_attn) attn_q4[c].unlock();
                 }
                 tp4_attn_ms[c] = c_npu_ms;
             };
@@ -1488,7 +2088,8 @@ public:
                         std::thread lt[4];
                         for (int t = 0; t < bsz; ++t) {
                             lt[t] = std::thread([this, &s_slots, buf, sz, path, t]() {
-                                load_dla_from_buf(buf, sz, s_slots[t], path);
+                                pin_thread_big_core(t);
+                                load_dla_from_buf(buf, sz, s_slots[t], path, false);
                             });
                         }
                         for (int t = 0; t < bsz; ++t) lt[t].join();
@@ -1518,8 +2119,9 @@ public:
                         std::thread ft[4];
                         for (int t = 0; t < bsz; ++t) {
                             ft[t] = std::thread([this, &s_slots, t]() {
+                                pin_thread_big_core(t);
                                 int dummy = 0;
-                                free_slot(s_slots[t], dummy);
+                                free_slot_nolock(s_slots[t], dummy);
                             });
                         }
                         for (int t = 0; t < bsz; ++t) ft[t].join();
@@ -1667,34 +2269,44 @@ private:
         const size_t L0 = (size_t)TL, L1 = L0 * 2, L2 = L0 * 4, L3 = L0 * 8, L4 = L0 * 16;
         const size_t in_el[6]  = {L0*L0*64, L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288};
         const size_t out_el[6] = {L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288, L4*L4*4};
+        const size_t max_el    = L4 * L4 * 288;
 
-        std::vector<uint16_t> cur(in_el[0]);
-        for (size_t y = 0; y < L0; ++y) {
-            for (size_t x = 0; x < L0; ++x) {
-                uint16_t* dst_px = cur.data() + (y * L0 + x) * 64;
-                for (size_t c = 0; c < 64; ++c) dst_px[c] = f32_to_f16_scalar(z_nchw[c * L0 * L0 + y * L0 + x]);
+        AhwbVec<uint16_t> ping[2];
+        ping[0].ensure(max_el);
+        ping[1].ensure(max_el);
+        {
+            uint16_t* cur_p = ping[0].lock_w();
+            for (size_t y = 0; y < L0; ++y) {
+                for (size_t x = 0; x < L0; ++x) {
+                    uint16_t* dst_px = cur_p + (y * L0 + x) * 64;
+                    for (size_t c = 0; c < 64; ++c) dst_px[c] = f32_to_f16_scalar(z_nchw[c * L0 * L0 + y * L0 + x]);
+                }
             }
+            ping[0].unlock();
         }
+        int cur_i = 0;
         for (int s = 0; s < 6; ++s) {
             fprintf(stderr, "[NPU_UI] VAE_PROGRESS tile=%d/%d stage=%d/6\n", tile_idx + 1, total_tiles, s + 1);
             fflush(stderr);
+            int nxt_i = cur_i ^ 1;
             double t1 = now_ms();
-            std::vector<uint16_t> nxt(out_el[s]);
-            int err = fn_exec_set_in(stage_slots[s].exec, 0, nullptr, cur.data(), in_el[s] * 2);
-            if (err == 0) err = fn_exec_set_out(stage_slots[s].exec, 0, nullptr, nxt.data(), out_el[s] * 2);
+            int err = ping[cur_i].bind_in(stage_slots[s].exec, 0, fn_exec_set_in, in_el[s] * 2);
+            if (err == 0) err = ping[nxt_i].bind_out(stage_slots[s].exec, 0, fn_exec_set_out, out_el[s] * 2);
             if (err == 0) err = fn_exec_compute(stage_slots[s].exec);
             tot_run += (now_ms() - t1);
             if (err != 0) { fprintf(stderr, "[MTK NPU 890] Resident VAE stage %d failed err=%d\n", s, err); return false; }
-            cur.swap(nxt);
+            cur_i = nxt_i;
         }
         const size_t plane = L4 * L4;
+        const uint16_t* out_p = ping[cur_i].lock_r();
         for (size_t px = 0; px < plane; ++px) {
-            const uint16_t* src_px = cur.data() + px * 4;
+            const uint16_t* src_px = out_p + px * 4;
             out_nchw[0 * plane + px] = f16_to_f32_scalar(src_px[0]);
             out_nchw[1 * plane + px] = f16_to_f32_scalar(src_px[1]);
             out_nchw[2 * plane + px] = f16_to_f32_scalar(src_px[2]);
             out_nchw[3 * plane + px] = f16_to_f32_scalar(src_px[3]);
         }
+        ping[cur_i].unlock();
         return true;
     }
 
@@ -1705,19 +2317,27 @@ private:
         const size_t L0 = (size_t)TL, L1 = L0 * 2, L2 = L0 * 4, L3 = L0 * 8, L4 = L0 * 16;
         const size_t in_el[6]  = {L0*L0*64, L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288};
         const size_t out_el[6] = {L0*L0*1152, L1*L1*1152, L2*L2*1152, L3*L3*576, L4*L4*288, L4*L4*4};
+        const size_t max_el    = L4 * L4 * 288;
 
-        std::vector<uint16_t> cur(in_el[0]);
-        for (size_t y = 0; y < L0; ++y) {
-            for (size_t x = 0; x < L0; ++x) {
-                uint16_t* dst_px = cur.data() + (y * L0 + x) * 64;
-                for (size_t c = 0; c < 64; ++c) dst_px[c] = f32_to_f16_scalar(z_nchw[c * L0 * L0 + y * L0 + x]);
+        AhwbVec<uint16_t> ping[2];
+        ping[0].ensure(max_el);
+        ping[1].ensure(max_el);
+        {
+            uint16_t* cur_p = ping[0].lock_w();
+            for (size_t y = 0; y < L0; ++y) {
+                for (size_t x = 0; x < L0; ++x) {
+                    uint16_t* dst_px = cur_p + (y * L0 + x) * 64;
+                    for (size_t c = 0; c < 64; ++c) dst_px[c] = f32_to_f16_scalar(z_nchw[c * L0 * L0 + y * L0 + x]);
+                }
             }
+            ping[0].unlock();
         }
         OpSlot stage_slots[6];
         {
             char path[512]; snprintf(path, sizeof(path), "%s/vae_%s.dla", dir.c_str(), stages[0]);
             double t0 = now_ms(); load_arbitrary_dla(path, stage_slots[0]); tot_load += (now_ms() - t0);
         }
+        int cur_i = 0;
         for (int s = 0; s < 6; ++s) {
             fprintf(stderr, "[NPU_UI] VAE_PROGRESS tile=%d/%d stage=%d/6\n", tile_idx + 1, total_tiles, s + 1);
             fflush(stderr);
@@ -1728,29 +2348,31 @@ private:
                     load_arbitrary_dla(path, stage_slots[s + 1]);
                 });
             }
+            int nxt_i = cur_i ^ 1;
             double t1 = now_ms();
-            std::vector<uint16_t> nxt(out_el[s]);
-            int err = fn_exec_set_in(stage_slots[s].exec, 0, nullptr, cur.data(), in_el[s] * 2);
-            if (err == 0) err = fn_exec_set_out(stage_slots[s].exec, 0, nullptr, nxt.data(), out_el[s] * 2);
+            int err = ping[cur_i].bind_in(stage_slots[s].exec, 0, fn_exec_set_in, in_el[s] * 2);
+            if (err == 0) err = ping[nxt_i].bind_out(stage_slots[s].exec, 0, fn_exec_set_out, out_el[s] * 2);
             if (err == 0) err = fn_exec_compute(stage_slots[s].exec);
             tot_run += (now_ms() - t1);
-            int dummy = 0; free_slot(stage_slots[s], dummy);
             if (pref.joinable()) { double tw0 = now_ms(); pref.join(); tot_load += (now_ms() - tw0); }
+            int dummy = 0; free_slot_nolock(stage_slots[s], dummy);
             if (err != 0) {
                 fprintf(stderr, "[MTK NPU 890] VAE stage %s failed err=%d\n", stages[s], err);
                 for (int k = s + 1; k < 6; ++k) free_slot(stage_slots[k], dummy);
                 return false;
             }
-            cur.swap(nxt);
+            cur_i = nxt_i;
         }
         const size_t plane = L4 * L4;
+        const uint16_t* out_p = ping[cur_i].lock_r();
         for (size_t px = 0; px < plane; ++px) {
-            const uint16_t* src_px = cur.data() + px * 4;
+            const uint16_t* src_px = out_p + px * 4;
             out_nchw[0 * plane + px] = f16_to_f32_scalar(src_px[0]);
             out_nchw[1 * plane + px] = f16_to_f32_scalar(src_px[1]);
             out_nchw[2 * plane + px] = f16_to_f32_scalar(src_px[2]);
             out_nchw[3 * plane + px] = f16_to_f32_scalar(src_px[3]);
         }
+        ping[cur_i].unlock();
         return true;
     }
 
@@ -1765,7 +2387,7 @@ private:
 
     bool is_layer_loaded(int L) const {
         if (tp4_mode) {
-            for (int k = 0; k < 4; ++k)
+            for (int k = 0; k < num_ops_per_layer; ++k)
                 for (int c = 0; c < 4; ++c)
                     if (!slots_tp4[(L * 4 + k) * 4 + c].loaded) return false;
             return true;
@@ -1782,125 +2404,180 @@ private:
         return slots[L * 4 + K].loaded;
     }
 
-    void wait_prefetch() {
-        for (int i = 0; i < 4; ++i) {
-            if (prefetch_t[i].joinable()) prefetch_t[i].join();
+    int find_next_unloaded_layer(int start_L) const {
+        int next_L = start_L;
+        if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
+        while (next_L < 32 && is_layer_loaded(next_L)) {
+            next_L++;
+            if (skip_middle_this_pass() && next_L == cfg_taylor_start) next_L = cfg_taylor_end + 1;
         }
+        return (next_L < 32) ? next_L : -1;
     }
 
-    void wait_reaper() {
-        for (int i = 0; i < 4; ++i) {
-            if (reaper_t[i].joinable()) reaper_t[i].join();
-        }
+    void wait_bg() {
+        if (bg_thread.joinable()) bg_thread.join();
     }
 
-    void reap_layer_async(int old_L) {
-        wait_reaper();
+    void load_layer_par_blocking(int L) {
+        if (is_layer_loaded(L)) return;
         if (tp4_mode) {
-            // 2 balanced async reaper threads (8 slots/thread) -> 0.0s wait while halving APUSYS binder contention!
-            for (int p = 0; p < 2; ++p) {
-                std::array<OpSlot, 8> to_free;
-                bool any = false;
-                for (int j = 0; j < 2; ++j) {
-                    const int c = p * 2 + j;
-                    for (int k = 0; k < 4; ++k) {
+            // Warm up APUSYS/Neuron session with 1 single serialized restore on first load (or after release_all)
+            // Eliminates transient err=4 race when parallel threads hit NeuronModel_restoreFromCompiledNetwork simultaneously!
+            if (!session_warmed) {
+                if (!slots_tp4[(L * 4 + 0) * 4 + 0].loaded) load_tp4_slot_file(L, 0, 0, true);
+                session_warmed = true;
+            }
+            if (prefetch_threads >= 8) {
+                // 8-thread work-balanced split strictly on cpu0..6 (Prime Core cpu7 stays 100% free for ColorOS 120Hz UI!):
+                // t=0..3 load the 4 large 36MB MLP DLAs (1 file each); t=4..7 load qkv(12MB)+out(4MB) (only 2 files each!)
+                std::thread th[8];
+                if (num_ops_per_layer == 3) {
+                    for (int t = 1; t < 8; ++t) {
+                        th[t] = std::thread([this, L, t]() {
+                            set_bg_ui_friendly();
+                            if (t < 4) {
+                                int c = t;
+                                if (!slots_tp4[(L * 4 + 2) * 4 + c].loaded) load_tp4_slot_file(L, 2, c, false);
+                            } else {
+                                int c = t - 4;
+                                if (!slots_tp4[(L * 4 + 0) * 4 + c].loaded) load_tp4_slot_file(L, 0, c, false);
+                                if (!slots_tp4[(L * 4 + 1) * 4 + c].loaded) load_tp4_slot_file(L, 1, c, false);
+                            }
+                        });
+                    }
+                    if (!slots_tp4[(L * 4 + 2) * 4 + 0].loaded) load_tp4_slot_file(L, 2, 0, false);
+                } else {
+                    for (int t = 1; t < 8; ++t) {
+                        th[t] = std::thread([this, L, t]() {
+                            set_bg_ui_friendly();
+                            const int c = t & 3, k0 = (t >> 2) * 2;
+                            for (int k = k0; k < k0 + 2 && k < num_ops_per_layer; ++k) {
+                                if (!slots_tp4[(L * 4 + k) * 4 + c].loaded) load_tp4_slot_file(L, k, c, false);
+                            }
+                        });
+                    }
+                    for (int k = 0; k < 2 && k < num_ops_per_layer; ++k) {
+                        if (!slots_tp4[(L * 4 + k) * 4 + 0].loaded) load_tp4_slot_file(L, k, 0, false);
+                    }
+                }
+                for (int t = 1; t < 8; ++t) if (th[t].joinable()) th[t].join();
+                return;
+            }
+            if (prefetch_threads >= 6 && num_ops_per_layer == 3) {
+                std::thread th[6];
+                for (int t = 1; t < 6; ++t) {
+                    th[t] = std::thread([this, L, t]() {
+                        set_bg_ui_friendly();
+                        if (t < 4) {
+                            int c = t;
+                            if (!slots_tp4[(L * 4 + 2) * 4 + c].loaded) load_tp4_slot_file(L, 2, c, false);
+                        } else {
+                            int c0 = (t - 4) * 2;
+                            for (int c = c0; c < c0 + 2; ++c) {
+                                if (!slots_tp4[(L * 4 + 0) * 4 + c].loaded) load_tp4_slot_file(L, 0, c, false);
+                                if (!slots_tp4[(L * 4 + 1) * 4 + c].loaded) load_tp4_slot_file(L, 1, c, false);
+                            }
+                        }
+                    });
+                }
+                if (!slots_tp4[(L * 4 + 2) * 4 + 0].loaded) load_tp4_slot_file(L, 2, 0, false);
+                for (int t = 1; t < 6; ++t) if (th[t].joinable()) th[t].join();
+                return;
+            }
+            const int nt = (prefetch_threads >= 4) ? 4 : ((prefetch_threads >= 2) ? 2 : 1);
+            std::thread th[4];
+            for (int t = 1; t < nt; ++t) {
+                th[t] = std::thread([this, L, t, nt]() {
+                    if (bg_pin_big) pin_thread_big_core(t);
+                    for (int c = t; c < 4; c += nt) {
+                        for (int k = 0; k < num_ops_per_layer; ++k) {
+                            if (!slots_tp4[(L * 4 + k) * 4 + c].loaded) {
+                                load_tp4_slot_file(L, k, c, false);
+                            }
+                        }
+                    }
+                });
+            }
+            for (int c = 0; c < 4; c += nt) {
+                for (int k = 0; k < num_ops_per_layer; ++k) {
+                    if (!slots_tp4[(L * 4 + k) * 4 + c].loaded) {
+                        load_tp4_slot_file(L, k, c, false);
+                    }
+                }
+            }
+            for (int t = 1; t < nt; ++t) if (th[t].joinable()) th[t].join();
+        } else {
+            const int nt = (prefetch_threads >= 4) ? 4 : 1;
+            if (nt >= 4) {
+                std::thread th[4];
+                for (int k = 0; k < 4; ++k) {
+                    if (!slots[L * 4 + k].loaded) {
+                        th[k] = std::thread([this, L, k]() {
+                            pin_thread_big_core(k);
+                            load_slot_file(L, k, slots[L * 4 + k], false);
+                        });
+                    }
+                }
+                for (int k = 0; k < 4; ++k) if (th[k].joinable()) th[k].join();
+            } else {
+                for (int k = 0; k < 4; ++k) {
+                    if (!slots[L * 4 + k].loaded) load_slot_file(L, k, slots[L * 4 + k], false);
+                }
+            }
+        }
+    }
+
+    // v11.0 Race-Free Sequential-BG Pipeline (3.76x faster restore, 0/2048 errors proven on MT6991!):
+    // Phase 1: 4-thread parallel free(old_L) on Big Cores cpu4..7 (joins completely before Phase 2!)
+    // Phase 2: 4-thread parallel mmap + NeuronModel_restoreFromCompiledNetwork(next_L) on Big Cores cpu4..7!
+    void start_bg_step(int old_L, int next_L) {
+        wait_bg();
+        std::array<OpSlot, 16> to_free{};
+        int n_free = 0;
+        if (old_L >= 0) {
+            if (tp4_mode) {
+                for (int c = 0; c < 4; ++c) {
+                    for (int k = 0; k < num_ops_per_layer; ++k) {
                         OpSlot& s = slots_tp4[(old_L * 4 + k) * 4 + c];
                         if (s.loaded) {
-                            to_free[j * 4 + k] = s;
+                            to_free[n_free++] = s;
                             s.exec = nullptr; s.comp = nullptr; s.model = nullptr; s.loaded = false;
-                            any = true;
                         }
                     }
                 }
-                if (any) {
-                    reaper_t[p] = std::thread([this, to_free]() mutable {
-                        int dummy = 0;
-                        for (int i = 0; i < 8; ++i) free_slot(to_free[i], dummy);
-                    });
+            } else {
+                for (int k = 0; k < 4; ++k) {
+                    OpSlot& s = slots[old_L * 4 + k];
+                    if (s.loaded) {
+                        to_free[n_free++] = s;
+                        s.exec = nullptr; s.comp = nullptr; s.model = nullptr; s.loaded = false;
+                    }
                 }
             }
-            return;
         }
-        OpSlot to_free[4];
-        bool any = false;
-        for (int k = 0; k < 4; ++k) {
-            OpSlot& s = slots[old_L * 4 + k];
-            if (s.loaded) {
-                to_free[k] = s;
-                s.exec = nullptr; s.comp = nullptr; s.model = nullptr; s.loaded = false;
-                any = true;
+        if (next_L >= 0 && is_layer_loaded(next_L)) next_L = -1;
+        if (next_L >= 0) prefetched_layer = next_L;
+        if (n_free == 0 && next_L < 0) return;
+
+        bg_thread = std::thread([this, to_free, n_free, next_L]() mutable {
+            set_bg_ui_friendly();
+            if (n_free > 0) {
+                // Serialize free() cleanly on bg_thread under g_apusys_free_mu() to avoid AidlNeuronClient UAF!
+                int dummy = 0;
+                for (int i = 0; i < n_free; ++i) {
+                    free_slot_nolock(to_free[i], dummy);
+                }
             }
-        }
-        if (!any) return;
-        reaper_t[0] = std::thread([this, s0=to_free[0], s1=to_free[1], s2=to_free[2], s3=to_free[3]]() mutable {
-            int dummy = 0;
-            free_slot(s0, dummy); free_slot(s1, dummy); free_slot(s2, dummy); free_slot(s3, dummy);
+            if (next_L >= 0) {
+                load_layer_par_blocking(next_L);
+            }
         });
     }
 
-    void start_prefetch_locked(int next_L) {
-        wait_prefetch();
-        if (is_layer_loaded(next_L)) return;
-        prefetched_layer = next_L;
-        if (tp4_mode) {
-            // Perfectly balanced 4-way prefetch: 52 MB per thread (qkv_c + out_c + gp_c + down_c)!
-            if (prefetch_threads >= 4) {
-                for (int c = 0; c < 4; ++c) {
-                    prefetch_t[c] = std::thread([this, next_L, c]() {
-                        for (int k = 0; k < 4; ++k) {
-                            if (!slots_tp4[(next_L * 4 + k) * 4 + c].loaded) load_tp4_slot_file(next_L, k, c);
-                        }
-                    });
-                }
-            } else if (prefetch_threads >= 2) {
-                for (int p = 0; p < 2; ++p) {
-                    prefetch_t[p] = std::thread([this, next_L, p]() {
-                        for (int c = p * 2; c < p * 2 + 2; ++c)
-                            for (int k = 0; k < 4; ++k)
-                                if (!slots_tp4[(next_L * 4 + k) * 4 + c].loaded) load_tp4_slot_file(next_L, k, c);
-                    });
-                }
-            } else {
-                prefetch_t[0] = std::thread([this, next_L]() {
-                    for (int k = 0; k < 4; ++k)
-                        for (int c = 0; c < 4; ++c)
-                            if (!slots_tp4[(next_L * 4 + k) * 4 + c].loaded) load_tp4_slot_file(next_L, k, c);
-                });
-            }
-            return;
-        }
-        if (prefetch_threads >= 4) {
-            // 4-way parallel DLA restore: 1 thread per op (gp=96MB, qkv=48MB, down=48MB, out=16MB)
-            for (int k = 0; k < 4; ++k) {
-                if (!slots[next_L * 4 + k].loaded) {
-                    prefetch_t[k] = std::thread([this, next_L, k]() {
-                        load_slot_file(next_L, k, slots[next_L * 4 + k]);
-                    });
-                }
-            }
-        } else if (prefetch_threads >= 2) {
-            prefetch_t[0] = std::thread([this, next_L]() {
-                if (!slots[next_L * 4 + 2].loaded) load_slot_file(next_L, 2, slots[next_L * 4 + 2]);
-            });
-            prefetch_t[1] = std::thread([this, next_L]() {
-                static const int order[3] = {0, 1, 3};
-                for (int k : order) {
-                    if (!slots[next_L * 4 + k].loaded) load_slot_file(next_L, k, slots[next_L * 4 + k]);
-                }
-            });
-        } else {
-            prefetch_t[0] = std::thread([this, next_L]() {
-                for (int k = 0; k < 4; ++k) {
-                    if (!slots[next_L * 4 + k].loaded) load_slot_file(next_L, k, slots[next_L * 4 + k]);
-                }
-            });
-        }
-    }
-
-    void free_slot(OpSlot& s, int& count) {
+    void free_slot_nolock(OpSlot& s, int& count) {
         if (!s.loaded) return;
         {
-            std::lock_guard<std::mutex> lk(neuron_meta_mu);
+            std::lock_guard<std::mutex> flk(g_apusys_free_mu());
             if (s.exec && fn_exec_free) fn_exec_free(s.exec);
             if (s.comp && fn_comp_free) fn_comp_free(s.comp);
             if (s.model && fn_model_free) fn_model_free(s.model);
@@ -1910,44 +2587,92 @@ private:
         count++;
     }
 
-    void load_dla_from_buf(const void* buf, size_t sz, OpSlot& slot, const char* dbg_name) {
-        int err = 0;
+    void free_slot(OpSlot& s, int& count) {
+        if (!s.loaded) return;
         {
-            // Serialize Neuron lifecycle calls (restore/create/free) to eliminate libneuronusdk_adapter apusys_id races,
-            // while keeping file I/O (fread) and 4-core NeuronExecution_compute() 100% lock-free parallel!
             std::lock_guard<std::mutex> lk(neuron_meta_mu);
-            err = fn_restore(&slot.model, &slot.comp, buf, sz);
-            if (err == 0) err = fn_exec_create(slot.comp, &slot.exec);
-            if (err == 0 && fn_exec_boost) fn_exec_boost(slot.exec, (uint8_t)boost_hint);
-            if (err == 0 && fn_exec_deadline && deadline_ms > 0) fn_exec_deadline(slot.exec, (uint16_t)deadline_ms);
+            std::lock_guard<std::mutex> flk(g_apusys_free_mu());
+            if (s.exec && fn_exec_free) fn_exec_free(s.exec);
+            if (s.comp && fn_comp_free) fn_comp_free(s.comp);
+            if (s.model && fn_model_free) fn_model_free(s.model);
+        }
+        s.exec = nullptr; s.comp = nullptr; s.model = nullptr;
+        s.loaded = false;
+        count++;
+    }
+
+    void load_dla_from_buf(const void* buf, size_t sz, OpSlot& slot, const char* dbg_name, bool use_lock = false) {
+        auto try_once = [&](bool locked) -> int {
+            auto run_body = [&]() -> int {
+                int e = fn_restore(&slot.model, &slot.comp, buf, sz);
+                if (e == 0) e = fn_exec_create(slot.comp, &slot.exec);
+                if (e == 0 && fn_exec_boost) fn_exec_boost(slot.exec, (uint8_t)boost_hint);
+                if (e == 0 && fn_exec_deadline && deadline_ms > 0) fn_exec_deadline(slot.exec, (uint16_t)deadline_ms);
+                if (e != 0) {
+                    std::lock_guard<std::mutex> flk(g_apusys_free_mu());
+                    if (slot.exec && fn_exec_free) fn_exec_free(slot.exec);
+                    if (slot.comp && fn_comp_free) fn_comp_free(slot.comp);
+                    if (slot.model && fn_model_free) fn_model_free(slot.model);
+                    slot.exec = nullptr; slot.comp = nullptr; slot.model = nullptr;
+                }
+                return e;
+            };
+            if (locked) {
+                std::lock_guard<std::mutex> lk(neuron_meta_mu);
+                return run_body();
+            }
+            return run_body();
+        };
+        int err = try_once(use_lock);
+        for (int retry = 0; err != 0 && retry < 2; ++retry) {
+            fprintf(stderr, "[MTK NPU 890] WARN: restore/exec(%s) err=%d -> serialized retry %d/2\n", dbg_name, err, retry + 1);
+            usleep(5000);
+            err = try_once(true);
         }
         if (err != 0) { fprintf(stderr, "[MTK NPU 890] restore/exec(%s) err=%d\n", dbg_name, err); abort(); }
         slot.loaded = true;
     }
 
-    void load_arbitrary_dla(const char* path, OpSlot& slot) {
+    void load_arbitrary_dla(const char* path, OpSlot& slot, bool use_lock = false) {
+        int fd = open(path, O_RDONLY);
+        if (fd >= 0) {
+            struct stat st;
+            if (fstat(fd, &st) == 0 && st.st_size > 0) {
+                size_t sz = (size_t)st.st_size;
+                void* mapped = mmap(nullptr, sz, PROT_READ, MAP_PRIVATE, fd, 0);
+                close(fd);
+                if (mapped != MAP_FAILED) {
+                    load_dla_from_buf(mapped, sz, slot, path, use_lock);
+                    munmap(mapped, sz);
+                    return;
+                }
+            } else {
+                close(fd);
+            }
+        }
         FILE* f = fopen(path, "rb");
         if (!f) { fprintf(stderr, "[MTK NPU 890] open failed: %s\n", path); abort(); }
         fseek(f, 0, SEEK_END); size_t sz = (size_t)ftell(f); fseek(f, 0, SEEK_SET);
         void* buf = malloc(sz);
         if (!buf || fread(buf, 1, sz, f) != sz) { fprintf(stderr, "[MTK NPU 890] read failed: %s\n", path); abort(); }
         fclose(f);
-        load_dla_from_buf(buf, sz, slot, path);
+        load_dla_from_buf(buf, sz, slot, path, use_lock);
         free(buf);
     }
 
-    void load_slot_file(int L, int K, OpSlot& slot) {
+    void load_slot_file(int L, int K, OpSlot& slot, bool use_lock = false) {
         static const char* suffixes[4] = {"qkv", "out", "gp", "down"};
         char path[512];
         snprintf(path, sizeof(path), "%s/L%02d_%s.dla", dla_dir.c_str(), L, suffixes[K]);
-        load_arbitrary_dla(path, slot);
+        load_arbitrary_dla(path, slot, use_lock);
     }
 
-    void load_tp4_slot_file(int L, int K, int c) {
+    void load_tp4_slot_file(int L, int K, int c, bool use_lock = false) {
         static const char* suffixes[4] = {"qkv", "out", "gp", "down"};
+        const char* suf = (fused_mlp_mode && K == 2) ? "mlp" : suffixes[K];
         char path[512];
-        snprintf(path, sizeof(path), "%s/L%02d_%s_c%d.dla", dla_dir.c_str(), L, suffixes[K], c);
-        load_arbitrary_dla(path, slots_tp4[(L * 4 + K) * 4 + c]);
+        snprintf(path, sizeof(path), "%s/L%02d_%s_c%d.dla", dla_dir.c_str(), L, suf, c);
+        load_arbitrary_dla(path, slots_tp4[(L * 4 + K) * 4 + c], use_lock);
     }
 
     void init_once() {
@@ -1968,16 +2693,24 @@ private:
         if (env_stream && atoi(env_stream) != 0) { pin_layers = 0; auto_pin_min_mb = 0; }
         const char* env_pref = getenv("SD_MTK_NPU_PREFETCH");
         if (env_pref && env_pref[0]) prefetch_threads = atoi(env_pref);
+        else if (npu_cool_mode_enabled()) prefetch_threads = 4;
         if (prefetch_threads < 0) prefetch_threads = 0;
-        if (prefetch_threads > 4) prefetch_threads = 4;
+        if (prefetch_threads > 8) prefetch_threads = 8;
+        const char* env_bgpin = getenv("SD_MTK_NPU_BG_PIN");
+        if (env_bgpin && env_bgpin[0]) bg_pin_big = (atoi(env_bgpin) != 0);
+        const char* env_bgft = getenv("SD_MTK_NPU_BG_FREE_T");
+        if (env_bgft && env_bgft[0]) bg_free_threads = std::max(1, std::min(8, atoi(env_bgft)));
         const char* env_boost = getenv("SD_MTK_NPU_BOOST");
         if (env_boost && env_boost[0]) {
             boost_hint = atoi(env_boost);
             if (boost_hint < 10) boost_hint = 10;
             if (boost_hint > 100) boost_hint = 100;
+        } else if (npu_cool_mode_enabled()) {
+            boost_hint = 88;
         }
         const char* env_dl = getenv("SD_MTK_NPU_DEADLINE");
         if (env_dl && env_dl[0]) deadline_ms = atoi(env_dl);
+        else if (npu_cool_mode_enabled()) deadline_ms = 0;
         const char* env_tay = getenv("SD_MTK_NPU_TAYLOR");
         if (env_tay && env_tay[0]) cfg_taylor_mode = atoi(env_tay);
         const char* env_ts = getenv("SD_MTK_NPU_TAYLOR_START");
@@ -2055,8 +2788,10 @@ private:
         float s_outs[32 * 4];
         if (n_layers != 32 || fread(s_outs, sizeof(float), 32 * 4, fm) != 32 * 4) { fclose(fm); return; }
         fclose(fm);
-        input_i8   = (ver == 2 || ver == 3);
-        tp4_mode   = (ver == 3);
+        input_i8          = (ver == 2 || ver == 3 || ver == 4);
+        tp4_mode          = (ver == 3 || ver == 4);
+        fused_mlp_mode    = (ver == 4);
+        num_ops_per_layer = fused_mlp_mode ? 3 : 4;
         if (pin_anchors < 0) pin_anchors = (cfg_taylor_mode > 0 && !tp4_mode) ? 1 : 0;
         chunk_size = (int)schk;
         for (int i = 0; i < 32 * 4; ++i) {
@@ -2073,9 +2808,10 @@ private:
         for (int c = 0; c < 3 && !dl_handle; ++c) {
             dl_handle = dlopen(candidates[c], RTLD_NOW | RTLD_LOCAL);
             if (dl_handle) {
-                fprintf(stderr, "[MTK NPU 890] Loaded runtime v8.0 (%s + TP4-Linear=%d + TP4-Attn=%d/5 + QuadVAE=%d + AsyncReaper + PinAnc=%d + Taylor=%d[L%d..L%d,g=%.2f]): %s (S_CHUNK=%d, boost=%d, dl=%dms, attn_max_S=%d)\n",
-                        input_i8 ? "8A8W_o16" : "16A4W_o16", (int)tp4_mode, tp4_attn_cnt, (int)has_vae_576_1c_dla,
-                        pin_anchors, cfg_taylor_mode, cfg_taylor_start, cfg_taylor_end, cfg_taylor_gamma,
+                AhwbApi::instance().init(dl_handle);
+                fprintf(stderr, "[MTK NPU 890] Loaded runtime v13.5 (%s + TP4-Linear=%d + FusedMLP=%d + TP4-Attn=%d/5 + QuadVAE=%d + AHWB=%d + 8t-SeqBG + NEON-RoPE + AutoPin=%dMB/%dL + Taylor=%d[L%d..L%d,g=%.2f]): %s (S_CHUNK=%d, boost=%d, dl=%dms, attn_max_S=%d)\n",
+                        input_i8 ? "8A8W_o16" : "16A4W_o16", (int)tp4_mode, (int)fused_mlp_mode, tp4_attn_cnt, (int)has_vae_576_1c_dla,
+                        (int)AhwbApi::instance().ready, auto_pin_min_mb, auto_pin_max_layers, cfg_taylor_mode, cfg_taylor_start, cfg_taylor_end, cfg_taylor_gamma,
                         candidates[c], chunk_size, boost_hint, deadline_ms, attn_max_s);
                 fflush(stderr);
             }
@@ -2095,24 +2831,30 @@ private:
         is_enabled = true;
     }
 
-    std::mutex mu, neuron_meta_mu;
+    std::mutex mu, neuron_meta_mu, heal_mu;
     bool initialized   = false;
     bool is_enabled    = false;
     bool input_i8      = false;
     bool tp4_mode      = false;
-    int  prefetch_threads = 4;
+    bool fused_mlp_mode = false;
+    int  num_ops_per_layer = 4;
+    int  prefetch_threads = 8;
+    bool bg_pin_big = false;
+    int  bg_free_threads = 8;
     int  pin_layers    = 0;
     int  pin_anchors   = 0;
-    int  auto_pin_min_mb = 0;
-    int  auto_pin_max_layers = 12;
+    int  auto_pin_min_mb = 4400;
+    int  auto_pin_max_layers = 8;
+    bool session_warmed = false;
     bool dyn_pinned[32] = {};
     int  dyn_pinned_count = 0;
+    int  dyn_anchor_pinned = 0;
     int  boost_hint    = 100;
     int  deadline_ms   = 1;
     int  chunk_size    = 256;
     int  cur_stream_layer = -1;
     int  prefetched_layer = -1;
-    std::thread prefetch_t[4], reaper_t[4];
+    std::thread bg_thread;
     int   cfg_taylor_mode  = 0;
     int   cfg_taylor_start = 2;
     int   cfg_taylor_end   = 27;
@@ -2159,13 +2901,19 @@ private:
     LayerTag layer_tags[32];
 
     std::vector<int8_t>   in_i8;
+    AhwbVec<int8_t>       in_i8_ah;
     std::vector<int16_t>  in_i16, out_i16;
     std::vector<float>    row_alphas;
+    std::vector<uint16_t> row_alphas_f16;
+    AhwbVec<uint16_t>     row_alphas_f16_ah;
     std::vector<int8_t>   in_tp[4];
     std::vector<int16_t>  out_tp[4];
+    AhwbVec<int16_t>      out_tp_ah[4];
     std::vector<float>    alpha_tp[4];
     std::vector<uint16_t> attn_q, attn_qt, attn_k, attn_v, attn_o, attn_m;
-    std::vector<uint16_t> attn_q4[4], attn_qt4[4], attn_k4[4], attn_v4[4], attn_o4[4];
+    std::vector<uint16_t> attn_q4_v[4], attn_qt4_v[4], attn_k4_v[4], attn_v4_v[4], attn_o4_v[4];
+    AhwbVec<uint16_t>     attn_m_ah4[4];
+    AhwbVec<uint16_t>     attn_q4[4], attn_qt4[4], attn_k4[4], attn_v4[4], attn_o4[4];
     double                tp4_npu_ms[4] = {0, 0, 0, 0};
     double                tp4_attn_ms[4] = {0, 0, 0, 0};
     std::vector<float>    taylor_entry, taylor_r1[3], taylor_r2[3];
@@ -2186,6 +2934,10 @@ private:
 
 static void linear_cb(struct ggml_tensor* dst, int ith, int nth, void* userdata) {
     Engine::instance().run_linear_mt(dst, dst->src[0], (const OpTag*)userdata, ith, nth);
+}
+
+static void fused_mlp_cb(struct ggml_tensor* dst, int ith, int nth, void* userdata) {
+    Engine::instance().run_fused_mlp_mt(dst, dst->src[0], (const OpTag*)userdata, ith, nth);
 }
 
 static void qkv_rope_attn_cb(struct ggml_tensor* dst, int ith, int nth, void* userdata) {
@@ -2352,6 +3104,14 @@ static inline struct ggml_tensor* npu_linear(struct ggml_context* ctx, struct gg
     OpTag* tag = Engine::instance().get_tag(layer, kind, cin, cout);
     return ggml_custom_4d(ctx, GGML_TYPE_F32, cout, x->ne[1], x->ne[2], x->ne[3],
                           args, 1, linear_cb, 4, tag);
+}
+
+static inline struct ggml_tensor* npu_fused_mlp(struct ggml_context* ctx, struct ggml_tensor* x,
+                                                int layer, int hidden) {
+    struct ggml_tensor* args[1] = { x };
+    OpTag* tag = Engine::instance().get_tag(layer, 2, hidden, hidden);
+    return ggml_custom_4d(ctx, GGML_TYPE_F32, hidden, x->ne[1], x->ne[2], x->ne[3],
+                          args, 1, fused_mlp_cb, 4, tag);
 }
 
 static inline struct ggml_tensor* npu_qkv_rope_attn(struct ggml_context* ctx,

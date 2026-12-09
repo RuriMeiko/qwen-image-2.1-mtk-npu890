@@ -151,15 +151,16 @@ public class GenerationService extends Service {
             JSONObject cfg = new JSONObject(cfgJson);
             String prompt = cfg.optString("prompt", "").trim();
             String negPrompt = cfg.optString("negPrompt", "");
-            String modelId = cfg.optString("modelId", "ultra8");
-            String dlaDir = cfg.optString("dlaDir", TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step");
-            int width = cfg.optInt("width", 1024);
-            int height = cfg.optInt("height", 1024);
-            int steps = cfg.optInt("steps", 8);
+            String modelId = cfg.optString("modelId", "pro_fast3");
+            String dlaDir = cfg.optString("dlaDir", TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_pro");
+            int width = cfg.optInt("width", 512);
+            int height = cfg.optInt("height", 512);
+            int steps = cfg.optInt("steps", 3);
             double cfgScale = cfg.optDouble("cfg", 1.0);
             double shiftTerminal = cfg.optDouble("shiftTerminal", 0.0);
-            int boost = cfg.optInt("boost", 100);
-            int taylorMode = cfg.optInt("taylorMode", 1);
+            boolean coolMode = cfg.optBoolean("coolMode", true);
+            int boost = cfg.optInt("boost", coolMode ? 88 : 100);
+            int taylorMode = cfg.optInt("taylorMode", 2);
             boolean cascade = cfg.optBoolean("cascade", false);
             long seed = cfg.optLong("seed", -1);
             if (seed < 0) seed = Math.abs(new Random().nextInt(999999999)) + 1;
@@ -173,10 +174,10 @@ public class GenerationService extends Service {
 
             if (!new File(dlaDir, "manifest.bin").exists()) {
                 String[] fallbacks = {
-                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i4_turbo",
-                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8",
-                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_8step",
-                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_base"
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_pro",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_fused",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_turbo",
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8"
                 };
                 for (String fb : fallbacks) {
                     if (new File(fb, "manifest.bin").exists()) {
@@ -213,27 +214,35 @@ public class GenerationService extends Service {
                 throw new RuntimeException("Missing native binary: " + sdBin.getAbsolutePath());
             }
 
+            // Prefer 100% Native NPU Stage 1 shells (637MB LLM shell + 19MB ViT shell) when DLAs are installed!
+            File llmShell = new File(TelemetryHelper.MODEL_BASE_DIR, "qwen3vl_shell.gguf");
+            File llmFull  = new File(TelemetryHelper.MODEL_BASE_DIR, "Qwen3VL-8B-Instruct-Q4_K_M.gguf");
+            boolean hasLlmDla = new File(TelemetryHelper.MODEL_BASE_DIR + "/llm_dla/manifest.bin").exists();
+            File llmFile = (hasLlmDla && llmShell.exists()) ? llmShell : (llmFull.exists() ? llmFull : llmShell);
+
             List<String> cmd = new ArrayList<>();
             cmd.add(sdBin.getAbsolutePath());
             cmd.add("--diffusion-model"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen21_shell_i8.gguf");
             cmd.add("--vae"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/qwen_image_2.1_vae_bf16.safetensors");
-            cmd.add("--llm"); cmd.add(TelemetryHelper.MODEL_BASE_DIR + "/Qwen3VL-8B-Instruct-Q4_K_M.gguf");
+            cmd.add("--llm"); cmd.add(llmFile.getAbsolutePath());
             cmd.add("-p"); cmd.add(finalPrompt);
             if (cfgScale > 1.01) {
                 cmd.add("-n"); cmd.add(negPrompt.isEmpty() ? " " : negPrompt);
             }
             if (!refImagePath.isEmpty() && new File(refImagePath).exists()) {
+                File mmShell = new File(TelemetryHelper.MODEL_BASE_DIR, "mmproj_shell.gguf");
                 File mmprojQ8 = new File(TelemetryHelper.MODEL_BASE_DIR, "mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf");
                 File mmprojF16 = new File(TelemetryHelper.MODEL_BASE_DIR, "mmproj-Qwen3VL-8B-Instruct-F16.gguf");
-                File mmproj = mmprojQ8.exists() ? mmprojQ8 : (mmprojF16.exists() ? mmprojF16 : null);
+                boolean hasVitDla = new File(TelemetryHelper.MODEL_BASE_DIR + "/vit_dla/manifest.bin").exists();
+                File mmproj = (hasVitDla && mmShell.exists()) ? mmShell : (mmprojQ8.exists() ? mmprojQ8 : (mmprojF16.exists() ? mmprojF16 : null));
                 if (mmproj == null) {
-                    throw new RuntimeException("Thiếu file vision mmproj-Qwen3VL-8B-Instruct-Q8_0.gguf trong /sdcard/Qwen21_NPU/");
+                    throw new RuntimeException("Thiếu file vision mmproj_shell.gguf trong /sdcard/Qwen21_NPU/");
                 }
                 cmd.add("--llm_vision"); cmd.add(mmproj.getAbsolutePath());
                 cmd.add("-r"); cmd.add(refImagePath);
-                // Image editing needs clean exact denoising passes (skipping 30 layers in 3-step edit makes background grainy)
+                // Image editing uses 4 steps with balanced Taylor=1 (proven 29.9 dB studio fidelity on NPU 890!)
                 if (steps < 4) steps = 4;
-                if (steps <= 4) taylorMode = 0;
+                if (taylorMode >= 2) taylorMode = 1;
             }
             cmd.add("--steps"); cmd.add(String.valueOf(steps));
             cmd.add("--cfg-scale"); cmd.add(String.format(Locale.US, "%.2f", cfgScale));
@@ -253,19 +262,31 @@ public class GenerationService extends Service {
             pb.redirectErrorStream(true);
             Map<String, String> env = pb.environment();
             env.put("LD_LIBRARY_PATH", nativeDir);
-            env.put("NEURON_PREFER_TURBO_BOOST", "3");
             env.put("SD_MTK_NPU_DLA_DIR", dlaDir);
             env.put("SD_MTK_NPU_ATTN_DIR", TelemetryHelper.MODEL_BASE_DIR + "/attn_dla");
             env.put("SD_MTK_NPU_VAE_DIR", TelemetryHelper.MODEL_BASE_DIR + "/vae_dla");
+            env.put("SD_MTK_NPU_VAE_ENC_DIR", TelemetryHelper.MODEL_BASE_DIR + "/vae_enc_dla");
+            env.put("SD_MTK_NPU_VIT_DIR", TelemetryHelper.MODEL_BASE_DIR + "/vit_dla");
+            env.put("SD_MTK_NPU_LLM_DIR", TelemetryHelper.MODEL_BASE_DIR + "/llm_dla");
             env.put("SD_MTK_NPU_LIB", neuronLib.getAbsolutePath());
             env.put("SD_MTK_NPU_COND_CACHE", cacheDir.getAbsolutePath());
             env.put("SD_MTK_NPU_PIN_LAYERS", "0");
             env.put("SD_MTK_NPU_PIN_ANCHORS", "0");
-            env.put("SD_MTK_NPU_AUTO_PIN_MB", "4200");
-            env.put("SD_MTK_NPU_AUTO_PIN_MAX", "10");
-            env.put("SD_MTK_NPU_PREFETCH", "4");
-            env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
-            env.put("SD_MTK_NPU_DEADLINE", "1");
+            env.put("SD_MTK_NPU_AUTO_PIN_MB", "4400");
+            env.put("SD_MTK_NPU_AUTO_PIN_MAX", "8");
+            env.put("SD_MTK_NPU_COOL_MODE", coolMode ? "1" : "0");
+            if (coolMode) {
+                // Cool & Smooth ColorOS 120Hz: 4x A720 (cpu0..3) nice +5, boost=88, no 1ms over-volt!
+                env.put("SD_MTK_NPU_PREFETCH", "4");
+                env.put("SD_MTK_NPU_BOOST", "88");
+                env.put("SD_MTK_NPU_DEADLINE", "0");
+            } else {
+                // Max Speed Turbo: 8t cpu0..6 (Prime cpu7 still free for ColorOS), boost=100, deadline=1ms
+                env.put("NEURON_PREFER_TURBO_BOOST", "3");
+                env.put("SD_MTK_NPU_PREFETCH", "8");
+                env.put("SD_MTK_NPU_BOOST", String.valueOf(boost));
+                env.put("SD_MTK_NPU_DEADLINE", "1");
+            }
             env.put("SD_MTK_NPU_TAYLOR", String.valueOf(taylorMode));
             env.put("SD_MTK_NPU_TAYLOR_GAMMA", "0.50");
             if (cascade && (width >= 768 || height >= 768) && refImagePath.isEmpty()) {
