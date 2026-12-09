@@ -151,16 +151,16 @@ public class GenerationService extends Service {
             JSONObject cfg = new JSONObject(cfgJson);
             String prompt = cfg.optString("prompt", "").trim();
             String negPrompt = cfg.optString("negPrompt", "");
-            String modelId = cfg.optString("modelId", "pro_fast3");
-            String dlaDir = cfg.optString("dlaDir", TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_pro");
+            String modelId = cfg.optString("modelId", "studio_std4");
+            String dlaDir = cfg.optString("dlaDir", TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v136_studio");
             int width = cfg.optInt("width", 512);
             int height = cfg.optInt("height", 512);
-            int steps = cfg.optInt("steps", 3);
+            int steps = cfg.optInt("steps", 4);
             double cfgScale = cfg.optDouble("cfg", 1.0);
             double shiftTerminal = cfg.optDouble("shiftTerminal", 0.0);
             boolean coolMode = cfg.optBoolean("coolMode", true);
             int boost = cfg.optInt("boost", coolMode ? 88 : 100);
-            int taylorMode = cfg.optInt("taylorMode", 2);
+            int taylorMode = cfg.optInt("taylorMode", 1);
             boolean cascade = cfg.optBoolean("cascade", false);
             long seed = cfg.optLong("seed", -1);
             if (seed < 0) seed = Math.abs(new Random().nextInt(999999999)) + 1;
@@ -174,6 +174,7 @@ public class GenerationService extends Service {
 
             if (!new File(dlaDir, "manifest.bin").exists()) {
                 String[] fallbacks = {
+                    TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v136_studio",
                     TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_pro",
                     TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_i8_fused",
                     TelemetryHelper.MODEL_BASE_DIR + "/dla_1152_v13_turbo",

@@ -23,7 +23,7 @@ def main():
     ap.add_argument("--sdk-lib", required=True)
     ap.add_argument("--poc-lib", default="")
     ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--mode", choices=["pro", "turbo"], required=True)
+    ap.add_argument("--mode", choices=["studio", "pro", "turbo"], required=True)
     ap.add_argument("--s-chunk", type=int, default=1152)
     ap.add_argument("--workers", type=int, default=12)
     args = ap.parse_args()
@@ -111,7 +111,7 @@ def main():
             s_outs[L, 1] = s_o
 
             # Precision policy
-            if L == 0 or L == 31:
+            if args.mode == "studio" or L == 0 or L == 31:
                 w_bits, mid_bits = 8, 16
             elif args.mode == "turbo" and (4 <= L <= 27):
                 w_bits, mid_bits = 4, 8

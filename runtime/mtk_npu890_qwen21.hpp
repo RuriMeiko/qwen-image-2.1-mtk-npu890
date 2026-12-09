@@ -1951,7 +1951,48 @@ public:
     bool decode_wan_vae_tiled(const float* z_chw, int lw, int lh, float* out_chw) {
         release_all();
         if (!vae_enabled()) return false;
-        if (lw < 32 || lh < 32) return false;
+        if (lw < 1 || lh < 1) return false;
+
+        // Handle ANY <512px dimension (lw < 32 or lh < 32) via symmetric reflect-padding -> NPU Decode -> crop!
+        if (lw < 32 || lh < 32) {
+            const int plw = std::max(32, lw);
+            const int plh = std::max(32, lh);
+            auto reflect_idx = [](int i, int n) -> int {
+                if (n <= 1) return 0;
+                while (i < 0 || i >= n) {
+                    if (i < 0) i = -i;
+                    if (i >= n) i = 2 * n - 2 - i;
+                }
+                return i;
+            };
+            std::vector<float> pad_z((size_t)64 * plw * plh);
+            const size_t slp = (size_t)lw * lh;
+            const size_t dlp = (size_t)plw * plh;
+            for (int c = 0; c < 64; ++c) {
+                const float* sc = z_chw + (size_t)c * slp;
+                float* dc = pad_z.data() + (size_t)c * dlp;
+                for (int y = 0; y < plh; ++y) {
+                    const float* srow = sc + (size_t)reflect_idx(y, lh) * lw;
+                    float* drow = dc + (size_t)y * plw;
+                    memcpy(drow, srow, (size_t)lw * sizeof(float));
+                    for (int x = lw; x < plw; ++x) drow[x] = srow[reflect_idx(x, lw)];
+                }
+            }
+            const int PW = plw * 16, PH = plh * 16;
+            const int W  = lw * 16,  H  = lh * 16;
+            std::vector<float> pad_out((size_t)4 * PW * PH);
+            if (!decode_wan_vae_tiled(pad_z.data(), plw, plh, pad_out.data())) return false;
+            const size_t p_plane = (size_t)PW * PH;
+            const size_t o_plane = (size_t)W * H;
+            for (int c = 0; c < 4; ++c) {
+                const float* sc = pad_out.data() + (size_t)c * p_plane;
+                float* dc = out_chw + (size_t)c * o_plane;
+                for (int y = 0; y < H; ++y) {
+                    memcpy(dc + (size_t)y * W, sc + (size_t)y * PW, (size_t)W * sizeof(float));
+                }
+            }
+            return true;
+        }
 
         std::lock_guard<std::mutex> lk(mu);
         double t_all = now_ms();
@@ -2809,7 +2850,7 @@ private:
             dl_handle = dlopen(candidates[c], RTLD_NOW | RTLD_LOCAL);
             if (dl_handle) {
                 AhwbApi::instance().init(dl_handle);
-                fprintf(stderr, "[MTK NPU 890] Loaded runtime v13.5 (%s + TP4-Linear=%d + FusedMLP=%d + TP4-Attn=%d/5 + QuadVAE=%d + AHWB=%d + 8t-SeqBG + NEON-RoPE + AutoPin=%dMB/%dL + Taylor=%d[L%d..L%d,g=%.2f]): %s (S_CHUNK=%d, boost=%d, dl=%dms, attn_max_S=%d)\n",
+                fprintf(stderr, "[MTK NPU 890] Loaded runtime v13.6 (%s + TP4-Linear=%d + FusedMLP=%d + TP4-Attn=%d/5 + QuadVAE=%d + AHWB=%d + 8t-SeqBG + NEON-RoPE + AutoPin=%dMB/%dL + Taylor=%d[L%d..L%d,g=%.2f]): %s (S_CHUNK=%d, boost=%d, dl=%dms, attn_max_S=%d)\n",
                         input_i8 ? "8A8W_o16" : "16A4W_o16", (int)tp4_mode, (int)fused_mlp_mode, tp4_attn_cnt, (int)has_vae_576_1c_dla,
                         (int)AhwbApi::instance().ready, auto_pin_min_mb, auto_pin_max_layers, cfg_taylor_mode, cfg_taylor_start, cfg_taylor_end, cfg_taylor_gamma,
                         candidates[c], chunk_size, boost_hint, deadline_ms, attn_max_s);

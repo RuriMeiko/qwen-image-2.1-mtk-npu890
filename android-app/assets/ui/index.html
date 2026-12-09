@@ -830,7 +830,7 @@
         <path d="M59 56H67A3 3 0 0 1 70 59V64L82 76L76 82L64 70H59A3 3 0 0 1 56 67V59A3 3 0 0 1 59 56Z" fill="url(#qg)"/>
       </svg>
       <button class="model-trigger" id="btnModel">
-        <span id="modelLabel">Pro · 3st</span>
+        <span id="modelLabel">Studio · 4st</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
     </div>
@@ -948,7 +948,7 @@
 
     <div class="quick-tools">
       <button class="tool-pill" id="btnSize">
-        <span id="sizeLabel" style="font-variant-numeric:tabular-nums">512px · 3 bước</span>
+        <span id="sizeLabel" style="font-variant-numeric:tabular-nums">512px · 4 bước</span>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 9l6 6 6-6"/></svg>
       </button>
       <button class="tool-pill" id="btnCool" title="Chế độ Mát & Mượt chừa nhân lớn cho ColorOS 120Hz">
@@ -1125,21 +1125,21 @@
   const $ = (id) => document.getElementById(id);
 
   const PRESETS = [
-    { name: 'Áo dài Hồ Hoàn Kiếm', sub: '512×512 · 3 bước · 100% INT8 Studio', w: 512, h: 512, st: 3, m: 'pro_fast3',
+    { name: 'Áo dài Hồ Hoàn Kiếm', sub: '512×512 · 4 bước · 16A8W Studio sắc nét', w: 512, h: 512, st: 4, m: 'studio_std4',
       p: 'A Vietnamese woman in white ao dai holding lotus flowers by Hoan Kiem lake at sunrise, soft golden sunlight, photorealistic, high detail' },
-    { name: 'Mèo nắng sớm', sub: '512×512 · 3 bước · Siêu nhanh & nét', w: 512, h: 512, st: 3, m: 'pro_fast3',
+    { name: 'Mèo nắng sớm', sub: '512×512 · 3 bước · Siêu nhanh & sạch nét', w: 512, h: 512, st: 3, m: 'studio_fast3',
       p: 'A fluffy orange tabby cat resting on a sunlit oak windowsill, warm morning rays, photorealistic, sharp focus' },
-    { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'pro_std4',
+    { name: 'Chân dung Leica 35mm', sub: '512×768 · 4 bước · Ánh nắng tự nhiên', w: 512, h: 768, st: 4, m: 'studio_std4',
       p: 'Editorial golden hour portrait of a young East Asian woman near a cafe window, soft warm sunlight, natural skin texture, Leica 35mm f/1.4 bokeh, photorealistic' },
-    { name: 'Anime Ghibli mùa hè', sub: '768×512 · 4 bước · Màu nước trong trẻo', w: 768, h: 512, st: 4, m: 'pro_std4',
+    { name: 'Anime Ghibli mùa hè', sub: '768×512 · 4 bước · Màu nước trong trẻo', w: 768, h: 512, st: 4, m: 'studio_std4',
       p: 'Hand-painted anime film still of a quiet Japanese seaside train station in summer, towering cumulus clouds over sparkling ocean, Studio Ghibli aesthetic, crisp details' },
-    { name: 'Áo dài 1K HD', sub: '1024×1024 · 4 bước · 100% INT8 1K Native', w: 1024, h: 1024, st: 4, m: 'pro_std4',
+    { name: 'Áo dài 1K HD', sub: '1024×1024 · 4 bước · 16A8W 1K Native', w: 1024, h: 1024, st: 4, m: 'studio_std4',
       p: 'A Vietnamese woman in white ao dai holding lotus flowers by Hoan Kiem lake at sunrise, soft golden sunlight, photorealistic, high detail' },
-    { name: 'Tokyo đêm mưa (1K)', sub: '1024×1024 · 4 bước · Phản chiếu neon', w: 1024, h: 1024, st: 4, m: 'pro_std4',
+    { name: 'Tokyo đêm mưa (1K)', sub: '1024×1024 · 4 bước · Phản chiếu neon', w: 1024, h: 1024, st: 4, m: 'studio_std4',
       p: 'Cinematic street photo of a young woman holding a clear umbrella in a neon-lit rain-soaked Tokyo alley at night, vibrant wet asphalt reflections, 35mm film photography, sharp focus' },
-    { name: 'Sài Gòn hoàng hôn', sub: '768×512 · 4 bước · Phim 35mm ấm áp', w: 768, h: 512, st: 4, m: 'pro_std4',
+    { name: 'Sài Gòn hoàng hôn', sub: '768×512 · 4 bước · Phim 35mm ấm áp', w: 768, h: 512, st: 4, m: 'studio_std4',
       p: 'Warm golden sunset over a lively Saigon street corner cafe with vintage yellow colonial balconies, atmospheric sunbeams through tropical trees, 35mm documentary photography' },
-    { name: 'Chỉnh sửa ảnh (đổi màu/nền)', sub: 'Đính kèm ảnh trước rồi dùng mẫu này', w: 512, h: 512, st: 4, m: 'pro_std4',
+    { name: 'Chỉnh sửa ảnh (đổi màu/nền)', sub: 'Đính kèm ảnh bất kỳ tỷ lệ rồi dùng mẫu này', w: 512, h: 512, st: 4, m: 'studio_std4',
       p: 'Keep the exact subject and face, place them in golden hour sunset lighting at a cozy Parisian outdoor cafe, natural depth of field, photorealistic' }
   ];
 
@@ -1150,9 +1150,9 @@
     galFilter: 'all',
     galOpen: false,
     islandDismissed: false,
-    modelId: 'pro_fast3',
-    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_v13_pro',
-    w: 512, h: 512, steps: 3, cfg: 1.0, shiftTerminal: 0.0, taylor: 2, coolMode: true, seed: '',
+    modelId: 'studio_std4',
+    dlaDir: '/sdcard/Qwen21_NPU/dla_1152_v136_studio',
+    w: 512, h: 512, steps: 4, cfg: 1.0, shiftTerminal: 0.0, taylor: 1, coolMode: true, seed: '',
     refPath: '', refUrl: '', refName: '',
     activeFile: null,
     buf: 'A', curUrl: '', pinnedLive: true, selStep: null, lastPrevCnt: 0,
@@ -1226,16 +1226,16 @@
   }
 
   const SHORT_LABELS = {
-    pro_fast3:  'Pro · 3st',
-    pro_std4:   'Pro · 4st',
-    pro_exact4: 'Pro · Gốc',
-    v12_fused:  'v12.4 · 4st'
+    studio_std4:   'Studio · 4st',
+    studio_fast3:  'Studio · 3st',
+    studio_exact4: 'Studio · Gốc',
+    v12_fused:     'v12.4 · 4st'
   };
 
   function renderUI() {
     const models = (S.tel && S.tel.models) || [];
     const cur = models.find(m => m.id === S.modelId);
-    $('modelLabel').textContent = SHORT_LABELS[S.modelId] || (cur ? cur.label : 'Pro · 3st');
+    $('modelLabel').textContent = SHORT_LABELS[S.modelId] || (cur ? cur.label : 'Studio · 4st');
     const res = S.w === S.h ? `${S.w}px` : `${S.w}×${S.h}`;
     $('sizeLabel').textContent = `${res} · ${S.steps} bước`;
     $('coolLabel').textContent = S.coolMode ? 'Mát & Mượt' : 'Tối đa';
@@ -1802,7 +1802,15 @@
   window.onRefPicked = r => {
     if (!r) return;
     S.refPath = r.path || ''; S.refUrl = r.url || ''; S.refName = r.name || 'Ảnh đính kèm';
-    renderUI(); toast('Đã đính kèm ảnh');
+    if (r.width && r.height) {
+      if (r.height > r.width * 1.15) { S.w = 512; S.h = 768; }
+      else if (r.width > r.height * 1.15) { S.w = 768; S.h = 512; }
+      else { S.w = 512; S.h = 512; }
+    }
+    if (S.steps < 4) { S.steps = 4; $('stepsRange').value = 4; $('stepsVal').textContent = '4 st'; }
+    if (S.taylor >= 2) S.taylor = 1;
+    renderUI();
+    toast(r.width && r.height ? `Đã đính kèm ảnh ${r.width}×${r.height} (xuất ${S.w}×${S.h})` : 'Đã đính kèm ảnh');
   };
   window.handleBackPress = () => {
     if (S.openSheet) { closeSheets(); return true; }

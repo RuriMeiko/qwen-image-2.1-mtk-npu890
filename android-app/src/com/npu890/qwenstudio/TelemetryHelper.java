@@ -97,15 +97,19 @@ public class TelemetryHelper {
         sLastHasStorage = hasStorage;
 
         JSONArray models = new JSONArray();
-        addModelIfPresent(models, "pro_fast3", "Pro INT8 · Nhanh",
-                "100% INT8 Studio (5/5 NPU) · ~38s mới / ~31s cache · 3 bước",
-                MODEL_BASE_DIR + "/dla_1152_v13_pro", 3, 1.0, 0.0, 2);
-        addModelIfPresent(models, "pro_std4", "Pro INT8 · Chuẩn",
-                "100% INT8 Studio (5/5 NPU) · Chi tiết cao & 1K đẹp nhất · 4 bước",
-                MODEL_BASE_DIR + "/dla_1152_v13_pro", 4, 1.0, 0.0, 1);
-        addModelIfPresent(models, "pro_exact4", "Pro INT8 · Gốc",
-                "100% INT8 Studio · Đủ 32×4 lớp không bỏ qua · Nét tối đa",
-                MODEL_BASE_DIR + "/dla_1152_v13_pro", 4, 1.0, 0.0, 0);
+        String primaryDla = MODEL_BASE_DIR + "/dla_1152_v136_studio";
+        if (!new File(primaryDla, "manifest.bin").exists()) {
+            primaryDla = MODEL_BASE_DIR + "/dla_1152_v13_pro";
+        }
+        addModelIfPresent(models, "studio_std4", "Studio 16A8W · Chuẩn",
+                "16A8W-down 32L · Sạch nền trời & sắc nét · 4 bước",
+                primaryDla, 4, 1.0, 0.0, 1);
+        addModelIfPresent(models, "studio_fast3", "Studio 16A8W · Nhanh",
+                "16A8W-down 32L · ~40s cache / ~54s mới · 3 bước",
+                primaryDla, 3, 1.0, 0.0, 2);
+        addModelIfPresent(models, "studio_exact4", "Studio 16A8W · Gốc",
+                "16A8W-down 32L · Đủ 32×4 lớp không bỏ qua · Nét tối đa",
+                primaryDla, 4, 1.0, 0.0, 0);
         if (new File(MODEL_BASE_DIR + "/dla_1152_i8_fused/manifest.bin").exists()) {
             addModelIfPresent(models, "v12_fused", "INT8 v12.4 (16A8W)",
                     "Bản v12.4 16A8W-down gốc · 4 bước",

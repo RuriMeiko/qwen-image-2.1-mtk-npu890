@@ -179,7 +179,55 @@ public:
     // ==================== 1. NATIVE NPU WANVAE ENCODER (FP16) ====================
     bool encode_wan_vae_tiled(const float* img_nchw, int W, int H, float* out_nchw) {
         if (!vae_enc_enabled()) return false;
-        if (W < 512 || H < 512 || (W % 16) != 0 || (H % 16) != 0) return false;
+        if (W < 16 || H < 16 || (W % 16) != 0 || (H % 16) != 0) return false;
+
+        // Handle ANY non-square or <512px reference image (e.g. 384x672, 448x608) via symmetric reflect-padding
+        // to >= 512x512 -> exact Native NPU Encode -> crop latent back to (W/16, H/16)!
+        if (W < 512 || H < 512) {
+            const int PW = std::max(512, W);
+            const int PH = std::max(512, H);
+            auto reflect_idx = [](int i, int n) -> int {
+                if (n <= 1) return 0;
+                while (i < 0 || i >= n) {
+                    if (i < 0) i = -i;
+                    if (i >= n) i = 2 * n - 2 - i;
+                }
+                return i;
+            };
+            std::vector<float> pad_img((size_t)4 * PW * PH);
+            const size_t src_plane = (size_t)W * H;
+            const size_t dst_plane = (size_t)PW * PH;
+            std::vector<int> rx(PW), ry(PH);
+            for (int x = 0; x < PW; ++x) rx[x] = reflect_idx(x, W);
+            for (int y = 0; y < PH; ++y) ry[y] = reflect_idx(y, H);
+            for (int c = 0; c < 4; ++c) {
+                const float* sc = img_nchw + (size_t)c * src_plane;
+                float* dc = pad_img.data() + (size_t)c * dst_plane;
+                for (int y = 0; y < PH; ++y) {
+                    const float* srow = sc + (size_t)ry[y] * W;
+                    float* drow = dc + (size_t)y * PW;
+                    memcpy(drow, srow, (size_t)W * sizeof(float));
+                    for (int x = W; x < PW; ++x) drow[x] = srow[rx[x]];
+                }
+            }
+            const int plw = PW / 16, plh = PH / 16;
+            const int lw  = W / 16,  lh  = H / 16;
+            std::vector<float> pad_out((size_t)64 * plw * plh);
+            fprintf(stderr, "[MTK NPU 890] WanVAE Encode %dx%d -> reflect-padded %dx%d on NPU\n", W, H, PW, PH);
+            fflush(stderr);
+            if (!encode_wan_vae_tiled(pad_img.data(), PW, PH, pad_out.data())) return false;
+            const size_t p_lplane = (size_t)plw * plh;
+            const size_t o_lplane = (size_t)lw * lh;
+            for (int c = 0; c < 64; ++c) {
+                const float* sc = pad_out.data() + (size_t)c * p_lplane;
+                float* dc = out_nchw + (size_t)c * o_lplane;
+                for (int y = 0; y < lh; ++y) {
+                    memcpy(dc + (size_t)y * lw, sc + (size_t)y * plw, (size_t)lw * sizeof(float));
+                }
+            }
+            return true;
+        }
+
         Engine::instance().release_all();
         release_vit();
         release_llm();

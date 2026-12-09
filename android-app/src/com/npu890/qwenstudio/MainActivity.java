@@ -7,6 +7,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -261,24 +263,99 @@ public class MainActivity extends Activity implements GenerationService.Listener
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PICK_IMAGE && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            Uri uri = data.getData();
-            try {
-                File refDir = new File(getCacheDir(), "refs");
-                if (!refDir.exists()) refDir.mkdirs();
-                String name = "ref_" + System.currentTimeMillis() + ".png";
-                File dst = new File(refDir, name);
-                try (InputStream in = getContentResolver().openInputStream(uri);
-                     FileOutputStream out = new FileOutputStream(dst)) {
-                    byte[] buf = new byte[16384];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                }
-                JSONObject res = new JSONObject();
-                res.put("path", dst.getAbsolutePath());
-                res.put("url", "https://" + VIRTUAL_HOST + "/ref/" + name);
-                res.put("name", name);
-                pushJs("window.onRefPicked && window.onRefPicked(" + res.toString() + ");");
-            } catch (Throwable ignored) {}
+            final Uri uri = data.getData();
+            new Thread(() -> {
+                try {
+                    File refDir = new File(getCacheDir(), "refs");
+                    if (!refDir.exists()) refDir.mkdirs();
+                    String name = "ref_" + System.currentTimeMillis() + ".png";
+                    File dst = new File(refDir, name);
+
+                    // 1. Read EXIF orientation so portrait camera photos are never sideways
+                    int orientation = ExifInterface.ORIENTATION_NORMAL;
+                    if (Build.VERSION.SDK_INT >= 24) {
+                        try (InputStream eis = getContentResolver().openInputStream(uri)) {
+                            if (eis != null) {
+                                ExifInterface exif = new ExifInterface(eis);
+                                orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+
+                    // 2. Measure bounds & compute power-of-2 sample size (prevents OOM on 50MP Find X8 photos)
+                    BitmapFactory.Options bounds = new BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    try (InputStream bis = getContentResolver().openInputStream(uri)) {
+                        if (bis != null) BitmapFactory.decodeStream(bis, null, bounds);
+                    }
+                    int maxDim = Math.max(bounds.outWidth, bounds.outHeight);
+                    int sample = 1;
+                    while (maxDim / (sample * 2) >= 1280) sample *= 2;
+
+                    // 3. Decode via Android BitmapFactory (handles HEIC/HEIF, WebP, JPEG, PNG cleanly!)
+                    BitmapFactory.Options opts = new BitmapFactory.Options();
+                    opts.inSampleSize = sample;
+                    opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                    Bitmap bmp = null;
+                    try (InputStream is = getContentResolver().openInputStream(uri)) {
+                        if (is != null) bmp = BitmapFactory.decodeStream(is, null, opts);
+                    }
+
+                    if (bmp != null) {
+                        // 4. Apply EXIF rotation/flip + cap max side to 1024px for crisp, fast NPU WanVAE Encode
+                        Matrix mat = new Matrix();
+                        boolean needTransform = false;
+                        switch (orientation) {
+                            case ExifInterface.ORIENTATION_ROTATE_90:  mat.postRotate(90); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_ROTATE_180: mat.postRotate(180); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_ROTATE_270: mat.postRotate(270); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_FLIP_HORIZONTAL: mat.postScale(-1, 1); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_FLIP_VERTICAL:   mat.postScale(1, -1); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_TRANSPOSE:  mat.postRotate(90); mat.postScale(-1, 1); needTransform = true; break;
+                            case ExifInterface.ORIENTATION_TRANSVERSE: mat.postRotate(270); mat.postScale(-1, 1); needTransform = true; break;
+                            default: break;
+                        }
+                        if (needTransform) {
+                            Bitmap rot = Bitmap.createBitmap(bmp, 0, 0, bmp.getWidth(), bmp.getHeight(), mat, true);
+                            if (rot != bmp) { bmp.recycle(); bmp = rot; }
+                        }
+                        int bw = bmp.getWidth(), bh = bmp.getHeight();
+                        if (Math.max(bw, bh) > 1024) {
+                            float sc = 1024.0f / Math.max(bw, bh);
+                            int nw = Math.max(64, Math.round(bw * sc));
+                            int nh = Math.max(64, Math.round(bh * sc));
+                            Bitmap scaled = Bitmap.createScaledBitmap(bmp, nw, nh, true);
+                            if (scaled != bmp) { bmp.recycle(); bmp = scaled; }
+                        }
+                        try (FileOutputStream out = new FileOutputStream(dst)) {
+                            bmp.compress(Bitmap.CompressFormat.PNG, 100, out);
+                        }
+                        int finalW = bmp.getWidth(), finalH = bmp.getHeight();
+                        bmp.recycle();
+
+                        JSONObject res = new JSONObject();
+                        res.put("path", dst.getAbsolutePath());
+                        res.put("url", "https://" + VIRTUAL_HOST + "/ref/" + name);
+                        res.put("name", name);
+                        res.put("width", finalW);
+                        res.put("height", finalH);
+                        pushJs("window.onRefPicked && window.onRefPicked(" + res.toString() + ");");
+                    } else {
+                        // Raw copy fallback if BitmapFactory somehow returned null
+                        try (InputStream in = getContentResolver().openInputStream(uri);
+                             FileOutputStream out = new FileOutputStream(dst)) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while (in != null && (n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        }
+                        JSONObject res = new JSONObject();
+                        res.put("path", dst.getAbsolutePath());
+                        res.put("url", "https://" + VIRTUAL_HOST + "/ref/" + name);
+                        res.put("name", name);
+                        pushJs("window.onRefPicked && window.onRefPicked(" + res.toString() + ");");
+                    }
+                } catch (Throwable ignored) {}
+            }, "ref-img-decode").start();
         }
     }
 
